@@ -71,9 +71,37 @@ struct RichRendererTests {
         return drawing
     }
 
+    /// How many times `loadedHost()` asks for the page.
+    private static let pageTries = 4
+
+    /// A host whose page has loaded, which every drawing test needs first
+    /// (#158). On the hosted runner the run's first WebKit start can miss
+    /// the fifteen seconds a reader waits: its web content process hangs
+    /// (`WebProcessProxy::didBecomeUnresponsive`), or WebKit's processes
+    /// take six to eight seconds just to launch. A hung process does not
+    /// come back, but a fresh web view loads at once. The app recovers the
+    /// same way: the host throws the view away and the next job makes a new
+    /// one. So the page gets up to `pageTries` tries, each with the
+    /// product's own fifteen seconds, and what a reader waits for does not
+    /// change.
+    ///
+    /// It also keeps `failures()` honest: a block "refused" by a page that
+    /// never loaded was never refused by the engine.
+    private func loadedHost() async throws -> RichWebHost {
+        let host = RichWebHost()
+        for _ in 0..<Self.pageTries {
+            // Nil when the page did not load, and then the host has
+            // already thrown that web view away; the next ask makes a new
+            // one.
+            if await host.fontFaces() != nil { return host }
+        }
+        Issue.record("the rich page did not load in \(Self.pageTries) tries")
+        throw CancellationError()
+    }
+
     @Test("formulas, diagrams, graphs and a plot are drawn, with alpha where it belongs")
     func drawsEveryKind() async throws {
-        let host = RichWebHost()
+        let host = try await loadedHost()
 
         // A display formula: transparent around the ink.
         let formula = try drawing(await host.draw(Self.block(.math, "\\frac{a}{b} = \\sqrt{x^2 + \\ce{H2O}}")))
@@ -123,8 +151,8 @@ struct RichRendererTests {
     }
 
     @Test("a block the engine refuses, or that is empty, fails rather than drawing nothing")
-    func failures() async {
-        let host = RichWebHost()
+    func failures() async throws {
+        let host = try await loadedHost()
         guard case .failed = await host.draw(Self.block(.math, "\\frac{a}{")) else {
             Issue.record("a broken formula drew")
             return
@@ -146,7 +174,7 @@ struct RichRendererTests {
 
     @Test("a big diagram is capped at 4096 pixels on its longest side")
     func capped() async throws {
-        let host = RichWebHost()
+        let host = try await loadedHost()
         let chain = (0..<40).map { "n\($0) -> n\($0 + 1)" }.joined(separator: "; ")
         let tall = try drawing(await host.draw(Self.block(.graphviz, "digraph { \(chain) }", engine: "dot")))
         #expect(max(tall.image.width, tall.image.height) <= 4096)
@@ -160,7 +188,7 @@ struct RichRendererTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let job = Self.block(.math, "a^2 + b^2 = c^2")
 
-        let first = RichRenderer(directory: directory)
+        let first = RichRenderer(host: try await loadedHost(), directory: directory)
         await first.draw(job)
         guard case .drawn(let drawn)? = first.slot(for: job).outcome else {
             Issue.record("the first renderer did not draw")
