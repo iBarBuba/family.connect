@@ -5573,7 +5573,9 @@ adds ON PURPOSE, one **`AssistantFact`** each, at most **500 characters**.
 - **What leaves the server, and when**: `Family.ai_facts`, an owner's switch **off by default**.
   While it is on, a fact is sent to the embeddings deployment (`[ai.embeddings]`) when it is
   saved, and each text question's own words — the asking message, `@ai` taken out — are sent there
-  when it is asked; the **five** facts closest to the question then go to the text deployment with
+  when it is asked, after the operator's `query_prefix` when `[ai.embeddings]` sets one (an
+  instruction some embedding models want on the question's side only; a fact is always sent as
+  written); the **five** facts closest to the question then go to the text deployment with
   it, as ONE note introduced as background, not instructions, the way lookup results are. While it
   is off nothing about the facts leaves: a fact saved then is kept and embedded when the switch is
   turned on (in the background, right away). Turning it off stops facts being sent and keeps them.

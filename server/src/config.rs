@@ -603,7 +603,7 @@ pub struct AiConfig {
     /// offered: a family keeps its own instructions, and clients are told
     /// not to show the facts (`assistant.facts`).
     #[serde(default)]
-    pub embeddings: AiDeployment,
+    pub embeddings: AiEmbeddingsConfig,
 }
 
 /// How the key is presented to the provider.
@@ -673,6 +673,31 @@ pub struct AiDeployment {
     /// Overrides `[ai] api_version`.
     #[serde(default)]
     pub api_version: String,
+}
+
+/// `[ai.embeddings]`: a deployment, plus the one thing an embeddings model
+/// may want that a chat model does not, words in front of the QUESTION.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AiEmbeddingsConfig {
+    #[serde(flatten)]
+    pub deployment: AiDeployment,
+    /// Put in front of every question, exactly as written, before it is
+    /// embedded, and never in front of a fact. Some embedding models are
+    /// trained with an instruction on the question's side only and find
+    /// the right facts more often with it: Qwen3-Embedding wants
+    /// `"Instruct: <the task in one sentence>\nQuery:"`. Empty, the
+    /// default, sends the question alone, which is what OpenAI's
+    /// text-embedding-3 models expect. Changing it re-embeds nothing,
+    /// because no fact's vector was made with it.
+    #[serde(default)]
+    pub query_prefix: String,
+}
+
+impl AiEmbeddingsConfig {
+    /// What is sent to be embedded for `question`.
+    pub fn query_text(&self, question: &str) -> String {
+        format!("{}{question}", self.query_prefix)
+    }
 }
 
 /// `[ai.images]` — a deployment plus the knobs an images endpoint has that a
@@ -1304,7 +1329,7 @@ impl Default for AiConfig {
             images: AiImagesConfig::default(),
             transcribe: AiTranscribeConfig::default(),
             lookups: AiLookupsConfig::default(),
-            embeddings: AiDeployment::default(),
+            embeddings: AiEmbeddingsConfig::default(),
         }
     }
 }
@@ -1633,7 +1658,7 @@ impl AiConfig {
     /// with an error, so an `[ai.embeddings]` with only an `endpoint` is one
     /// whose endpoint is the whole URL, and one with neither is off.
     pub fn embeddings_route(&self) -> Option<ModelRoute> {
-        let embeddings = &self.embeddings;
+        let embeddings = &self.embeddings.deployment;
         if !self.is_usable() || !embeddings.is_configured() {
             return None;
         }
@@ -2345,8 +2370,9 @@ const AI_KEYS: &[&str] = &[
     "embeddings",
 ];
 
-/// The fields of [`AiDeployment`] — what `[ai.vision]` and `[ai.embeddings]`
-/// take, and what `[ai.images]` takes in addition to [`AI_IMAGES_OWN_KEYS`].
+/// The fields of [`AiDeployment`]: what `[ai.vision]` takes, and what
+/// `[ai.images]`, `[ai.transcribe]` and `[ai.embeddings]` take besides their
+/// own keys.
 const AI_DEPLOYMENT_KEYS: &[&str] = &[
     "endpoint",
     "deployment",
@@ -2368,6 +2394,9 @@ const AI_IMAGES_OWN_KEYS: &[&str] = &[
 
 /// The fields [`AiTranscribeConfig`] adds beside its flattened deployment.
 const AI_TRANSCRIBE_OWN_KEYS: &[&str] = &["max_bytes", "api", "style", "language_hint"];
+
+/// The field [`AiEmbeddingsConfig`] adds beside its flattened deployment.
+const AI_EMBEDDINGS_OWN_KEYS: &[&str] = &["query_prefix"];
 
 /// The fields of [`AiLookupsConfig`] — what `[ai.lookups]` takes. Not a
 /// deployment, so none of [`AI_DEPLOYMENT_KEYS`].
@@ -2415,6 +2444,11 @@ fn reject_unknown_ai_keys(raw: &str) -> Result<()> {
         .chain(AI_TRANSCRIBE_OWN_KEYS)
         .copied()
         .collect();
+    let embeddings_keys: Vec<&str> = AI_DEPLOYMENT_KEYS
+        .iter()
+        .chain(AI_EMBEDDINGS_OWN_KEYS)
+        .copied()
+        .collect();
     let tables: [(&str, Option<&toml::Table>, &[&str]); 6] = [
         ("[ai]", Some(ai), AI_KEYS),
         (
@@ -2440,7 +2474,7 @@ fn reject_unknown_ai_keys(raw: &str) -> Result<()> {
         (
             "[ai.embeddings]",
             ai.get("embeddings").and_then(toml::Value::as_table),
-            AI_DEPLOYMENT_KEYS,
+            &embeddings_keys,
         ),
     ];
     for (name, table, known) in &tables {
@@ -3231,6 +3265,27 @@ mod tests {
             "{}",
             embeddings.url
         );
+        // Its `query_prefix` is documented one level deeper, so the block
+        // uncommented, which names text-embedding-3, has none. The line as
+        // documented still parses, `\n` and all.
+        assert!(cfg.ai.embeddings.query_prefix.is_empty());
+        let documented = example
+            .lines()
+            .find_map(|line| line.strip_prefix("# # query_prefix = "))
+            .expect("the example documents query_prefix");
+        let prefixed = Config::from_toml_str(&format!(
+            "[ai.embeddings]\ndeployment = \"e\"\nquery_prefix = {documented}\n"
+        ))
+        .expect("the documented query_prefix parses");
+        assert!(
+            prefixed
+                .ai
+                .embeddings
+                .query_text("q")
+                .ends_with("\nQuery:q"),
+            "{:?}",
+            prefixed.ai.embeddings.query_prefix
+        );
     }
 
     /// THE SILENT OPT-OUT. `contextual = false` under `[ai.vision]` used to
@@ -3354,7 +3409,7 @@ deployment = "draws"
             raw.push_str(&format!("{key} = {value}\n"));
         }
         raw.push_str("\n[ai.embeddings]\n");
-        for key in AI_DEPLOYMENT_KEYS {
+        for key in AI_DEPLOYMENT_KEYS.iter().chain(AI_EMBEDDINGS_OWN_KEYS) {
             let value = if *key == "auth" {
                 "\"bearer\"".to_string()
             } else {
@@ -3363,8 +3418,9 @@ deployment = "draws"
             raw.push_str(&format!("{key} = {value}\n"));
         }
         let cfg = Config::from_toml_str(&raw).unwrap_or_else(|err| panic!("{err:#}\n{raw}"));
-        assert_eq!(cfg.ai.embeddings.api_version, "api_version");
-        assert_eq!(cfg.ai.embeddings.auth, Some(AuthScheme::Bearer));
+        assert_eq!(cfg.ai.embeddings.deployment.api_version, "api_version");
+        assert_eq!(cfg.ai.embeddings.deployment.auth, Some(AuthScheme::Bearer));
+        assert_eq!(cfg.ai.embeddings.query_prefix, "query_prefix");
         assert_eq!(cfg.ai.lookups.search, Some(SearchProvider::Brave));
         assert_eq!(cfg.ai.lookups.search_key, "search_key");
         assert_eq!(cfg.ai.lookups.weather_key, "weather_key");
@@ -3401,7 +3457,7 @@ deployment = "draws"
         assert!(cfg.ai.embeddings_route().is_none());
         assert!(!cfg.ai.facts_usable());
 
-        cfg.ai.embeddings.deployment = "embed".to_string();
+        cfg.ai.embeddings.deployment.deployment = "embed".to_string();
         let route = cfg.ai.embeddings_route().expect("named, so on");
         assert_eq!(
             route.url,
@@ -3413,6 +3469,36 @@ deployment = "draws"
         // Without a usable [ai] there is nothing to embed for.
         cfg.ai.processor.clear();
         assert!(cfg.ai.embeddings_route().is_none());
+    }
+
+    /// `query_prefix` goes in front of the question exactly as written, a
+    /// TOML `\n` included, and an unset one sends the question alone. It is
+    /// `[ai.embeddings]`'s own key, so under another table it fails the
+    /// load and names where it belongs.
+    #[test]
+    fn the_query_prefix_goes_in_front_of_the_question_as_written() {
+        let cfg = Config::default();
+        assert_eq!(
+            cfg.ai.embeddings.query_text("Who feeds Rex?"),
+            "Who feeds Rex?"
+        );
+
+        let cfg = Config::from_toml_str(
+            "[ai.embeddings]\ndeployment = \"e\"\n\
+             query_prefix = \"Instruct: Find the family facts that answer the question\\nQuery:\"\n",
+        )
+        .expect("a config with a query prefix");
+        assert_eq!(
+            cfg.ai.embeddings.query_text("Who feeds Rex?"),
+            "Instruct: Find the family facts that answer the question\nQuery:Who feeds Rex?"
+        );
+
+        let err = format!(
+            "{:#}",
+            Config::from_toml_str("[ai.vision]\nquery_prefix = \"q: \"\n").unwrap_err()
+        );
+        assert!(err.contains("`query_prefix`"), "{err}");
+        assert!(err.contains("belongs under [ai.embeddings]"), "{err}");
     }
 
     /// Everywhere ELSE an unknown key still costs nothing — the contract a

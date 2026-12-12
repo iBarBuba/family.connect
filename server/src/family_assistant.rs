@@ -444,7 +444,10 @@ async fn closest_facts(
         .take(EMBED_BATCH - 1)
         .collect();
     let mut inputs: Vec<String> = Vec::with_capacity(stale.len() + 1);
-    inputs.push(question.to_string());
+    // The operator's `query_prefix` goes in front of the question only. The
+    // facts travelling with it are embedded as written, as they are when
+    // saved.
+    inputs.push(state.cfg.ai.embeddings.query_text(question));
     inputs.extend(stale.iter().map(|&index| texts[index].clone()));
     let (mut embedded, usage) = ai::embed(&state.http, route, &inputs).await?;
     let caught_up = embedded.split_off(1);
