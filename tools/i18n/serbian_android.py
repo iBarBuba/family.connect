@@ -310,5 +310,5 @@ ANDROID_ONLY = {
 
 # Received photos in the Android attachment viewer.
 "s_copy_image": "Копирај слику",
-"s_full_image_unavailable": "Слика у пуној величини није доступна на овом уређају",
+"s_full_image_unavailable": "Слика у пуној величини није доступна",
 }

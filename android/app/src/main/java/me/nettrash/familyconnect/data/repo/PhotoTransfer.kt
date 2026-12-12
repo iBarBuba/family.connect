@@ -2,7 +2,7 @@
  * PhotoTransfer.kt
  * Family Connect (Android)
  *
- * Prepare a full, local still photo for a temporary clipboard or Share URI.
+ * Prepare a full, local still photo for a temporary clipboard URI.
  */
 
 package me.nettrash.familyconnect.data.repo
@@ -13,9 +13,10 @@ import me.nettrash.familyconnect.data.net.dto.AttachmentDto
 import java.io.DataInputStream
 import java.io.File
 
+internal enum class PhotoCopyAvailability { Unavailable, Still, Animated }
+
 internal object PhotoTransfer {
     const val DIRECTORY = "photo-transfers"
-    const val MIME = "image/png"
 
     // Match the attachment decoder's pixel budget. Copy cannot silently
     // subsample an oversized original, so it fails without changing the clip.
@@ -30,19 +31,39 @@ internal object PhotoTransfer {
     fun isComplete(source: File, size: Long): Boolean =
         size in 1..MAX_BYTES.toLong() && source.isFile && source.length() == size
 
-    fun stage(source: File, size: Long, directory: File): File? = runCatching {
+    fun availability(source: File, size: Long): PhotoCopyAvailability = runCatching {
+        if (!isComplete(source, size)) return PhotoCopyAvailability.Unavailable
+        val header = ByteArray(minOf(size, AnimatedPicture.HEAD_BYTES.toLong()).toInt())
+        DataInputStream(source.inputStream()).use { it.readFully(header) }
+        if (AnimatedPicture.mayMatter(header)) {
+            val bytes = readComplete(source, size) ?: return PhotoCopyAvailability.Unavailable
+            if (PackPicture.isAnimated(bytes)) return PhotoCopyAvailability.Animated
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.path, bounds)
+        if (fits(bounds)) PhotoCopyAvailability.Still else PhotoCopyAvailability.Unavailable
+    }.getOrDefault(PhotoCopyAvailability.Unavailable)
+
+    private fun readComplete(source: File, size: Long): ByteArray? {
         if (!isComplete(source, size)) return null
         val bytes = ByteArray(size.toInt())
         DataInputStream(source.inputStream()).use {
             it.readFully(bytes)
             if (it.read() != -1) return null
         }
-        if (AnimatedPicture.kindOf(bytes) == AnimatedPicture.Kind.ANIMATED) return null
+        return bytes
+    }
+
+    private fun fits(bounds: BitmapFactory.Options): Boolean =
+        bounds.outWidth > 0 && bounds.outHeight > 0 &&
+            bounds.outWidth.toLong() * bounds.outHeight <= MAX_PIXELS
+
+    fun stage(source: File, size: Long, directory: File): File? = runCatching {
+        val bytes = readComplete(source, size) ?: return null
+        if (PackPicture.isAnimated(bytes)) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
-            bounds.outWidth.toLong() * bounds.outHeight > MAX_PIXELS
-        ) return null
+        if (!fits(bounds)) return null
 
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         // The attachment display bitmap can be sampled and does not apply EXIF.
@@ -63,7 +84,7 @@ internal object PhotoTransfer {
     }.getOrNull()
 
     // A failed Copy must leave the previous image readable, so prune only
-    // after delivering a replacement. Keep the newest targets for Share.
+    // after delivering a replacement. Keep only the newest staged files.
     fun pruneAfterTransfer(keep: File, now: Long = System.currentTimeMillis()) {
         keep.parentFile?.listFiles()
             ?.filter { it.isFile && it.extension == "png" && it != keep }

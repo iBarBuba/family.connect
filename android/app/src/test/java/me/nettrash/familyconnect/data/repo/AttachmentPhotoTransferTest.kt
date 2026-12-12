@@ -53,15 +53,15 @@ class AttachmentPhotoTransferTest {
         val source = writePhoto("25.jpg", Color.BLUE)
         val photo = photo(25, source)
         writePhoto("25-preview.jpg", Color.RED)
-        assertThat(repo.hasCachedFullPhoto(photo)).isTrue()
+        assertThat(repo.photoCopyAvailability(photo)).isEqualTo(PhotoCopyAvailability.Still)
         assertThat(source.delete()).isTrue()
 
-        assertThat(repo.hasCachedFullPhoto(photo)).isFalse()
+        assertThat(repo.photoCopyAvailability(photo)).isEqualTo(PhotoCopyAvailability.Unavailable)
         assertThat(repo.transferCachedPhoto(photo) { error("No local full photo") }).isFalse()
 
         // A partial cache file also cannot stand in for the immutable original.
         source.writeBytes(ByteArray(1))
-        assertThat(repo.hasCachedFullPhoto(photo)).isFalse()
+        assertThat(repo.photoCopyAvailability(photo)).isEqualTo(PhotoCopyAvailability.Unavailable)
         assertThat(repo.transferCachedPhoto(photo) { error("Incomplete cache file") }).isFalse()
         assertThat(api.calls).isEmpty()
     }
@@ -138,13 +138,55 @@ class AttachmentPhotoTransferTest {
     fun `stickers video and animated image bytes are outside still-photo transfer`() = runTest(dispatcher) {
         val source = writePhoto("25.jpg", Color.BLUE)
         val photo = photo(25, source)
-        assertThat(repo.hasCachedFullPhoto(photo.copy(kind = "video"))).isFalse()
-        assertThat(repo.hasCachedFullPhoto(photo.copy(sticker = true))).isFalse()
+        assertThat(repo.photoCopyAvailability(photo.copy(kind = "video")))
+            .isEqualTo(PhotoCopyAvailability.Unavailable)
+        assertThat(repo.photoCopyAvailability(photo.copy(sticker = true)))
+            .isEqualTo(PhotoCopyAvailability.Unavailable)
 
         val frame = AnimatedFixtures.GifImage(0, 0, 2, 2, ByteArray(4))
         source.writeBytes(AnimatedFixtures.gif(2, 2, intArrayOf(0, Color.GREEN), listOf(frame, frame)))
-        val animated = photo(25, source).copy(mime = "image/gif")
+        val animated = photo(25, source).copy(mime = "image/jpeg")
+        assertThat(repo.photoCopyAvailability(animated)).isEqualTo(PhotoCopyAvailability.Animated)
         assertThat(repo.transferCachedPhoto(animated) { error("Cannot publish an animation") }).isFalse()
+        assertThat(api.calls).isEmpty()
+    }
+
+    @Test
+    fun `complete APNG and WebP animations are identified by bytes before transfer`() = runTest(dispatcher) {
+        val source = writePhoto("25.jpg", Color.GREEN)
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        try {
+            val png = requireNotNull(AnimatedFixtures.apng(4, 4, List(2) { AnimatedFixtures.ApngFrame(bitmap) }))
+            val webp = requireNotNull(AnimatedFixtures.animatedWebP(4, 4, List(2) { AnimatedFixtures.WebPFrame(bitmap) }))
+            for (bytes in listOf(png, webp)) {
+                source.writeBytes(bytes)
+                val attachment = photo(25, source).copy(mime = "image/jpeg")
+                assertThat(repo.photoCopyAvailability(attachment)).isEqualTo(PhotoCopyAvailability.Animated)
+                assertThat(repo.transferCachedPhoto(attachment) { error("Animated photo was staged") }).isFalse()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        assertThat(api.calls).isEmpty()
+    }
+
+    @Test
+    fun `single frame GIF and WebP photos can still be copied`() = runTest(dispatcher) {
+        val source = writePhoto("25.jpg", Color.GREEN)
+        val frame = AnimatedFixtures.GifImage(0, 0, 2, 2, ByteArray(4) { 1 })
+        source.writeBytes(AnimatedFixtures.gif(2, 2, intArrayOf(0, Color.GREEN), listOf(frame), loop = false))
+        assertThat(repo.photoCopyAvailability(photo(25, source))).isEqualTo(PhotoCopyAvailability.Still)
+        assertThat(repo.transferCachedPhoto(photo(25, source)) { true }).isTrue()
+
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        try {
+            assertThat(source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) })
+                .isTrue()
+        } finally {
+            bitmap.recycle()
+        }
+        assertThat(repo.photoCopyAvailability(photo(25, source))).isEqualTo(PhotoCopyAvailability.Still)
+        assertThat(repo.transferCachedPhoto(photo(25, source)) { true }).isTrue()
         assertThat(api.calls).isEmpty()
     }
 

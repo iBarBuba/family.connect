@@ -46,7 +46,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,6 +86,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -98,6 +98,7 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.launch
 import me.nettrash.familyconnect.R
 import me.nettrash.familyconnect.data.net.dto.AttachmentDto
+import me.nettrash.familyconnect.data.repo.PhotoCopyAvailability
 import me.nettrash.familyconnect.data.repo.PhotoTransfer
 import me.nettrash.familyconnect.ui.components.AnimationPlayback
 import me.nettrash.familyconnect.ui.components.AttachmentAlbum
@@ -136,24 +137,34 @@ fun AttachmentViewer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val photoLabel = stringResource(R.string.s_photo)
-    val photoAction = PhotoTransfer.accepts(current)
     // Android 8 cannot reliably grant cross-app clipboard reads of a private URI.
-    val canCopy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-    val selected = !pager.isScrollInProgress && pager.currentPage == pager.settledPage
-    val decoded = if (photoAction) attachments?.cached(current.id, preview = false) else null
-    val available = remember(current, attachments) { mutableStateOf(false) }
-    var transferring by remember { mutableStateOf(false) }
-    LaunchedEffect(current, attachments, decoded, selected) {
-        if (selected) available.value = attachments?.hasCachedFullPhoto(current) == true
+    val copyCandidate = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && PhotoTransfer.accepts(current)
+    val page = pager.currentPage
+    val selected = !pager.isScrollInProgress && pager.settledPage == page
+    val decoded = if (copyCandidate && selected) attachments?.cached(current.id, preview = false) else null
+    val selection = remember(current, page, selected) { ViewerCopySelection(page) }
+    val liveSelection by rememberUpdatedState(selection)
+    val isCurrent = { selection.isCurrent(liveSelection, pager.currentPage, pager.settledPage, pager.isScrollInProgress) }
+    val availability = remember(selection, attachments, decoded) {
+        mutableStateOf<PhotoCopyAvailability?>(null)
     }
-    val transferPhoto: () -> Unit = {
-        if (selected && available.value && !transferring && attachments != null) {
+    var transferring by remember { mutableStateOf(false) }
+
+    LaunchedEffect(availability, copyCandidate) {
+        if (copyCandidate && selected) {
+            availability.value = attachments?.photoCopyAvailability(current) ?: PhotoCopyAvailability.Unavailable
+        }
+    }
+    val copyPhoto: () -> Unit = {
+        if (availability.value == PhotoCopyAvailability.Still && !transferring && attachments != null &&
+            isCurrent()
+        ) {
             transferring = true
             scope.launch {
                 try {
                     val transferred = attachments.transferCachedPhoto(current) { file ->
-                        if (!canCopy) {
-                            shareWithSystem(context, file, PhotoTransfer.MIME, "")
+                        if (!isCurrent()) {
+                            false
                         } else {
                             runCatching {
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -168,10 +179,15 @@ fun AttachmentViewer(
                             }.getOrDefault(false)
                         }
                     }
-                    if (!transferred) {
-                        available.value = attachments.hasCachedFullPhoto(current)
-                        Toast.makeText(context, R.string.s_full_image_unavailable, Toast.LENGTH_SHORT).show()
-                    } else if (canCopy && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    if (!transferred && isCurrent()) {
+                        val refreshed = attachments.photoCopyAvailability(current)
+                        if (isCurrent()) {
+                            availability.value = refreshed
+                            if (refreshed != PhotoCopyAvailability.Animated) {
+                                Toast.makeText(context, R.string.s_full_image_unavailable, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    } else if (transferred && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                         Toast.makeText(context, R.string.s_copied, Toast.LENGTH_SHORT).show()
                     }
                 } finally {
@@ -221,85 +237,107 @@ fun AttachmentViewer(
                     }
                 }
             }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color.Black.copy(alpha = 0.45f),
-                    contentColor = Color.White,
-                ),
-            ) {
-                Icon(imageVector = Icons.Filled.Close, contentDescription = stringResource(R.string.s_close))
-            }
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (photoAction && selected && !available.value) {
-                    ViewerLabel(stringResource(R.string.s_full_image_unavailable))
-                }
-                if (items.size > 1) {
-                    ViewerLabel(stringResource(R.string.s_n_of_m, pager.currentPage + 1, items.size))
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (photoAction && canCopy) {
-                    IconButton(
-                        onClick = transferPhoto,
-                        enabled = selected && available.value && !transferring,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = Color.Black.copy(alpha = 0.45f),
-                            contentColor = Color.White,
-                            disabledContentColor = Color.White.copy(alpha = 0.45f),
-                        ),
-                    ) {
-                        Icon(Icons.Outlined.ContentCopy, stringResource(R.string.s_copy_image))
-                    }
-                }
-                IconButton(
-                    onClick = { onSave(current) },
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.45f),
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = stringResource(R.string.s_save_to_gallery),
-                    )
-                }
-                IconButton(
-                    onClick = { if (photoAction && !canCopy) transferPhoto() else onShare(current) },
-                    enabled = !photoAction || canCopy || (selected && available.value && !transferring),
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.45f),
-                        contentColor = Color.White,
-                        disabledContentColor = Color.White.copy(alpha = 0.45f),
-                    ),
-                ) {
-                    Icon(imageVector = Icons.Filled.Share, contentDescription = stringResource(R.string.s_share))
-                }
+            // "2 of 5", in the buttons' own capsule so the top edge
+            // reads as one row of chrome. Absent on a lone photo: a
+            // "1 of 1" would only say the viewer has nothing to page.
+            AttachmentViewerToolbar(
+                modifier = Modifier.align(Alignment.TopCenter),
+                counter = if (items.size > 1) stringResource(R.string.s_n_of_m, page + 1, items.size) else null,
+                copyAvailability = availability.value,
+                transferring = transferring,
+                onCopy = copyPhoto,
+                onShare = { onShare(current) },
+                onSave = { onSave(current) },
+                onDismiss = onDismiss,
+            )
+            if (availability.value == PhotoCopyAvailability.Unavailable) {
+                ViewerLabel(
+                    text = stringResource(R.string.s_full_image_unavailable),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                )
             }
         }
     }
 }
 
+/** A transfer started on a page cannot publish after its selection has changed. */
+internal class ViewerCopySelection(private val page: Int) {
+    fun isCurrent(active: ViewerCopySelection, current: Int, settled: Int, scrolling: Boolean): Boolean =
+        this === active && !scrolling && current == page && settled == page
+}
+
 @Composable
-private fun ViewerLabel(text: String) {
+internal fun AttachmentViewerToolbar(
+    modifier: Modifier,
+    counter: String?,
+    copyAvailability: PhotoCopyAvailability?,
+    transferring: Boolean,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = IconButtonDefaults.iconButtonColors(
+        containerColor = Color.Black.copy(alpha = 0.45f),
+        contentColor = Color.White,
+        disabledContentColor = Color.White.copy(alpha = 0.45f),
+    )
+    Layout(
+        modifier = modifier.padding(12.dp),
+        content = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = onDismiss, colors = colors) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.s_close))
+                }
+                if (copyAvailability == PhotoCopyAvailability.Still ||
+                    copyAvailability == PhotoCopyAvailability.Unavailable
+                ) {
+                    IconButton(
+                        onClick = onCopy,
+                        enabled = copyAvailability == PhotoCopyAvailability.Still && !transferring,
+                        colors = colors,
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, stringResource(R.string.s_copy_image))
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = onSave, colors = colors) {
+                    Icon(Icons.Filled.Download, stringResource(R.string.s_save_to_gallery))
+                }
+                IconButton(onClick = onShare, colors = colors) {
+                    Icon(Icons.Filled.Share, stringResource(R.string.s_share))
+                }
+            }
+            if (counter != null) ViewerLabel(counter)
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val leading = measurables[0].measure(loose)
+        val trailing = measurables[1].measure(loose.copy(maxWidth = (loose.maxWidth - leading.width).coerceAtLeast(0)))
+        val label = measurables.getOrNull(2)?.measure(loose)
+        val buttonsHeight = maxOf(leading.height, trailing.height)
+        val labelX = (constraints.maxWidth - (label?.width ?: 0)) / 2
+        // At narrow widths or large fonts, keep the counter centred just below the buttons.
+        val labelY = if (labelX >= maxOf(leading.width, trailing.width)) 8.dp.roundToPx()
+        else buttonsHeight + 4.dp.roundToPx()
+        val height = maxOf(buttonsHeight, label?.let { labelY + it.height } ?: 0)
+        layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            leading.placeRelative(0, 0)
+            trailing.placeRelative(constraints.maxWidth - trailing.width, 0)
+            label?.placeRelative(labelX, labelY)
+        }
+    }
+}
+
+@Composable
+private fun ViewerLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
         textAlign = TextAlign.Center,
         color = Color.White,
-        modifier = Modifier
+        modifier = modifier
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.45f))
             .padding(horizontal = 12.dp, vertical = 6.dp),

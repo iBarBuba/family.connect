@@ -141,8 +141,11 @@ class AttachmentRepository @Inject constructor(
         hot[Key(attachmentId, preview)]
 
     /** A viewer hint only. The file can still disappear before the user taps. */
-    suspend fun hasCachedFullPhoto(attachment: AttachmentDto): Boolean =
-        withContext(Dispatchers.IO) { cachedFullPhoto(attachment) != null }
+    internal suspend fun photoCopyAvailability(attachment: AttachmentDto): PhotoCopyAvailability =
+        withContext(Dispatchers.IO) {
+            val source = cachedFullPhoto(attachment) ?: return@withContext PhotoCopyAvailability.Unavailable
+            PhotoTransfer.availability(source, attachment.size)
+        }
 
     /**
      * Prepare and deliver a photo from disk only. No part of this path uses

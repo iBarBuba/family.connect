@@ -2,13 +2,15 @@
 <!--
   What FileProvider may hand out.
 
-  Only purpose-built directories, never the whole cache or the raw
-  attachment cache that sits next to them.
+  Deliberately limited to the directories below, never the whole cache.
+  Anything broader would let a malformed Uri reach the message database or
+  the session cache that sit beside them.
 -->
 <paths>
     <cache-path
         name="attachment_files"
         path="attachments/files/" />
+    <!-- Staged clipboard images only. The raw attachment cache stays private. -->
     <cache-path
         name="photo_transfers"
         path="attachments/photo-transfers/" />
