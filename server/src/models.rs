@@ -342,6 +342,32 @@ pub struct Family {
     #[serde(default)]
     pub greeting_places: Vec<String>,
 
+    /// What the family's OWNER told its assistant to be: tone, purpose,
+    /// what not to do (protocol.md, "The family's own assistant"). Added to
+    /// the system prompt after the server's own; at most
+    /// [`Family::MAX_AI_INSTRUCTIONS_CHARS`] characters.
+    ///
+    /// ALWAYS serialized, `""` when there are none — which is every family
+    /// until its owner writes some, and the assistant's behaviour from
+    /// before them. Every member reads it: it shapes every answer they get,
+    /// and the assistant would repeat it to any of them who asked. `default`
+    /// on the way in, for objects from before it.
+    #[serde(default)]
+    pub ai_instructions: String,
+
+    /// Whether the facts the family saved are SENT — to the embeddings
+    /// deployment once each, and the few closest to a question with that
+    /// question (protocol.md, "The family's own assistant"). An EIGHTH
+    /// switch, owner-set, **false** by default (migration 0062). Off keeps
+    /// the facts and sends none of them.
+    #[serde(default)]
+    pub ai_facts: bool,
+
+    /// Who may add facts: `"owner"` (the default) or `"members"`. Owner-set.
+    /// The author of a fact may always remove it, and the owner any.
+    #[serde(default = "Family::default_facts_editors")]
+    pub ai_facts_editors: String,
+
     /// The most members this family may have whatever its owner sets: the
     /// operator's `max_family_members`, or a paid family's lower ceiling
     /// (protocol.md, "Paid families"). ALWAYS present; a cap picker draws its
@@ -362,6 +388,37 @@ pub struct Family {
         with = "time::serde::rfc3339::option"
     )]
     pub delete_at: Option<OffsetDateTime>,
+}
+
+impl Family {
+    /// The bound on [`Family::ai_instructions`], in characters: it is sent
+    /// with every question.
+    pub const MAX_AI_INSTRUCTIONS_CHARS: usize = 2000;
+    /// The two values of [`Family::ai_facts_editors`].
+    pub const FACTS_EDITORS_OWNER: &'static str = "owner";
+    pub const FACTS_EDITORS_MEMBERS: &'static str = "members";
+
+    fn default_facts_editors() -> String {
+        Self::FACTS_EDITORS_OWNER.to_string()
+    }
+}
+
+/// One thing a family wants its assistant to know (protocol.md, "The
+/// family's own assistant"). Every member of the family may read the list.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssistantFact {
+    pub id: i64,
+    pub text: String,
+    /// Who added it. A fact outlives its author leaving the family, and
+    /// goes with their account.
+    pub added_by: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+impl AssistantFact {
+    /// One fact is one thing to know, and it is embedded whole.
+    pub const MAX_CHARS: usize = 500;
 }
 
 /// What a member says the ASSISTANT got wrong (docs/protocol.md, "Reporting
@@ -1702,6 +1759,9 @@ mod tests {
             ai_transcripts: false,
             ai_lookups: false,
             greeting_places: Vec::new(),
+            ai_instructions: String::new(),
+            ai_facts: false,
+            ai_facts_editors: "owner".to_string(),
             member_ceiling: 50,
             plan: None,
             delete_at: None,
@@ -1734,6 +1794,9 @@ mod tests {
             ai_transcripts: false,
             ai_lookups: false,
             greeting_places: Vec::new(),
+            ai_instructions: String::new(),
+            ai_facts: false,
+            ai_facts_editors: "owner".to_string(),
             member_ceiling: 50,
             plan: None,
             delete_at: None,
@@ -1746,7 +1809,8 @@ mod tests {
                 "ai_vision": false, "ai_history_photos": false,
                 "ai_greeting": false, "ai_faces": false,
                 "ai_transcripts": false, "ai_lookups": false,
-                "greeting_places": [], "member_ceiling": 50
+                "greeting_places": [], "ai_instructions": "", "ai_facts": false,
+                "ai_facts_editors": "owner", "member_ceiling": 50
             })
         );
     }
@@ -1769,6 +1833,9 @@ mod tests {
             ai_transcripts: false,
             ai_lookups: false,
             greeting_places: Vec::new(),
+            ai_instructions: String::new(),
+            ai_facts: false,
+            ai_facts_editors: "owner".to_string(),
             member_ceiling: 50,
             plan: None,
             delete_at: None,
@@ -1782,7 +1849,8 @@ mod tests {
                 "ai_vision": false, "ai_history_photos": false,
                 "ai_greeting": false, "ai_faces": false,
                 "ai_transcripts": false, "ai_lookups": false,
-                "greeting_places": [], "member_ceiling": 50
+                "greeting_places": [], "ai_instructions": "", "ai_facts": false,
+                "ai_facts_editors": "owner", "member_ceiling": 50
             })
         );
     }
@@ -1808,6 +1876,9 @@ mod tests {
             ai_transcripts: false,
             ai_lookups: false,
             greeting_places: Vec::new(),
+            ai_instructions: String::new(),
+            ai_facts: false,
+            ai_facts_editors: "owner".to_string(),
             member_ceiling: 50,
             plan: None,
             delete_at: None,
@@ -1820,7 +1891,8 @@ mod tests {
                 "max_members": 12, "ai_history": true, "ai_vision": false,
                 "ai_history_photos": false, "ai_greeting": false, "ai_faces": false,
                 "ai_transcripts": false, "ai_lookups": false,
-                "greeting_places": [], "member_ceiling": 50
+                "greeting_places": [], "ai_instructions": "", "ai_facts": false,
+                "ai_facts_editors": "owner", "member_ceiling": 50
             })
         );
     }

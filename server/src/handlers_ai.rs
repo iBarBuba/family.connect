@@ -338,10 +338,18 @@ pub fn language_instruction(header: Option<&str>) -> Option<String> {
 pub const MIRROR_LANGUAGE_INSTRUCTION: &str = "Answer in the language the message you were sent is written in, whatever language these \
      instructions are in.";
 
-/// The system prompt for one question: the family's own, plus the notes
-/// this particular question needs, plus the language to answer in.
+/// The system prompt for one question: the server's own, then the family's
+/// owner's instructions, plus the notes this particular question needs, plus
+/// the language to answer in.
 ///
-/// The family writes ONE prompt — what the assistant is FOR does not change
+/// The owner's instructions (protocol.md, "The family's own assistant") come
+/// right after the server's prompt and before every note: they say what the
+/// assistant is for in this family, as the server's prompt does for every
+/// family, and they come second so an operator's rules are read first. Empty
+/// adds nothing, so a family that wrote none is sent what it always was,
+/// byte for byte.
+///
+/// The operator writes ONE prompt — what the assistant is FOR does not change
 /// with the situation, only what it should know about THIS question does —
 /// and the language goes LAST on purpose. Everything above it is English
 /// (the configured prompt usually is, and the mention note certainly is),
@@ -357,11 +365,17 @@ pub const MIRROR_LANGUAGE_INSTRUCTION: &str = "Answer in the language the messag
 /// Its own function so the composition can be tested. It used to be inline
 /// in `answer`, where "does a family-chat mention carry the asker's
 /// language?" was a question nothing could answer without a live provider.
-pub fn compose_system_prompt(configured: &str, notes: &[String], language: Option<&str>) -> String {
-    let mut parts: Vec<String> = Vec::with_capacity(notes.len() + 2);
+pub fn compose_system_prompt(
+    configured: &str,
+    family: &str,
+    notes: &[String],
+    language: Option<&str>,
+) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(notes.len() + 3);
     if !configured.trim().is_empty() {
         parts.push(configured.trim_end().to_string());
     }
+    parts.extend(crate::family_assistant::instructions_part(family));
     parts.extend(notes.iter().cloned());
     parts.push(
         language_instruction(language).unwrap_or_else(|| MIRROR_LANGUAGE_INSTRUCTION.to_string()),
@@ -1719,6 +1733,10 @@ enum Ask {
         /// are none (a captionless photo, a lone `@ai`), and on a server
         /// that cannot draw, where nothing could use them.
         own_words: Option<String>,
+        /// The asker's own words with every `@ai` taken out — what the
+        /// family's facts are compared with (protocol.md, "The family's own
+        /// assistant"). Empty when there are none, and then no fact goes.
+        question: String,
         /// What this question may look up, or `None` — which is every
         /// question on a server, a family or from a member without all three
         /// keys turned, and is then the request it always was, byte for byte
@@ -2083,6 +2101,7 @@ async fn thread_prompt(
             notes,
             route,
             own_words: own_words(&draw, &question_body),
+            question: crate::mentions::without_mentions(&question_body),
             draw,
             // Decided by the caller, which knows the family's switch.
             lookups: None,
@@ -2616,6 +2635,7 @@ async fn mention_prompt(
     // transcript, for the fallback after a refused `draw_picture` prompt.
     let draw = state.cfg.ai.contextual_images_route();
     let own_words = own_words(&draw, &body);
+    let question = crate::mentions::without_mentions(&body);
 
     let quoted_id: Option<i64> = row.get("quoted_id");
     let quoted = row.text_opt(&state.keys, "quoted_body")?;
@@ -2929,6 +2949,7 @@ async fn mention_prompt(
             route,
             draw,
             own_words,
+            question,
             lookups: lookups.map(Box::new),
         },
         // The answer quotes the question. In a chat where several
@@ -3096,6 +3117,8 @@ struct LookupReply<'a> {
     own_words: Option<&'a str>,
     plan: &'a LookupPlan,
     language: Option<&'a str>,
+    /// The family owner's instructions, `""` when there are none.
+    instructions: &'a str,
 }
 
 /// A question that may look things up, answered: the BOUNDED loop
@@ -3143,11 +3166,13 @@ async fn answer_with_lookups(
         own_words,
         plan,
         language,
+        instructions,
     } = reply;
     let cfg = &state.cfg.ai.lookups;
     notes.push(lookups::date_note(OffsetDateTime::now_utc().date()));
     notes.push(lookups::LOOKUP_INSTRUCTION.to_string());
-    let system_prompt = compose_system_prompt(&state.cfg.ai.system_prompt, &notes, language);
+    let system_prompt =
+        compose_system_prompt(&state.cfg.ai.system_prompt, instructions, &notes, language);
     let language_line = serde_json::json!({
         "role": "system",
         "content": language_instruction(language)
@@ -3843,6 +3868,24 @@ async fn answer(
         }
     }
 
+    // What THIS family added to its assistant (protocol.md, "The family's
+    // own assistant"): the owner's instructions, and the facts closest to
+    // the question as one more note. Words only — a `/draw` sends the words
+    // after it and nothing else. The family is the CHAT's, as for every
+    // other setting here, so one family's facts never reach another's
+    // question.
+    let mut tuning = crate::family_assistant::Tuning::default();
+    if let (
+        Some(family_id),
+        Ask::Words {
+            notes, question, ..
+        },
+    ) = (family_id, &mut prompt.ask)
+    {
+        tuning = crate::family_assistant::tuning(state, family_id, question).await;
+        notes.extend(tuning.facts.take());
+    }
+
     // From here the two kinds of answer part company: words are streamed
     // into the row, a picture is fetched whole and attached to it. Both come
     // back as one `Finished`, so everything after — the seq, the edit, the
@@ -3860,6 +3903,7 @@ async fn answer(
             draw,
             own_words,
             lookups: Some(plan),
+            ..
         } => {
             let mut summary = LookupSummary::default();
             let finished = answer_with_lookups(
@@ -3874,6 +3918,7 @@ async fn answer(
                     own_words: own_words.as_deref(),
                     plan: &plan,
                     language,
+                    instructions: &tuning.instructions,
                 },
                 notes,
                 &mut summary,
@@ -3889,9 +3934,14 @@ async fn answer(
             draw,
             own_words,
             lookups: None,
+            ..
         } => {
-            let system_prompt =
-                compose_system_prompt(&state.cfg.ai.system_prompt, &notes, language);
+            let system_prompt = compose_system_prompt(
+                &state.cfg.ai.system_prompt,
+                &tuning.instructions,
+                &notes,
+                language,
+            );
             // The tool is declared exactly when there is somewhere to
             // honour it: a server that cannot draw sends no `tools` key at
             // all, and its request is the request it always was.
@@ -3994,6 +4044,10 @@ async fn answer(
         } => (text, usage, None, finish_reason),
         Finished::Picture { image, usage } => (String::new(), usage, Some(image), String::new()),
     };
+    // Embedding the question is part of what this answer cost (protocol.md,
+    // "The family's own assistant") — booked with it, as a reworded
+    // description's tokens ride on the picture it produced.
+    let usage = usage.plus(tuning.usage);
 
     if image.is_none() && text.trim().is_empty() {
         // SAID, because it used to be silent: the provider answered 200 and
@@ -5195,7 +5249,12 @@ mod tests {
     #[test]
     fn history_off_reproduces_the_older_prompt_exactly() {
         assert_eq!(
-            compose_system_prompt("Be brief.", &[MENTION_INSTRUCTION.to_string()], Some("ru")),
+            compose_system_prompt(
+                "Be brief.",
+                "",
+                &[MENTION_INSTRUCTION.to_string()],
+                Some("ru")
+            ),
             format!("Be brief.\n\n{MENTION_INSTRUCTION}\n\nAnswer in Russian.")
         );
     }
@@ -5207,6 +5266,7 @@ mod tests {
         let note = history_note(NOW, &[said(NOW, "Anna", "Dinner at 7?")]).expect("a transcript");
         let prompt = compose_system_prompt(
             "Be brief.",
+            "",
             &[MENTION_WITH_HISTORY_INSTRUCTION.to_string(), note.clone()],
             Some("ru"),
         );
@@ -5237,7 +5297,7 @@ mod tests {
             vec![MENTION_INSTRUCTION.to_string()],
             vec![MENTION_WITH_HISTORY_INSTRUCTION.to_string(), note],
         ] {
-            let named = compose_system_prompt("Be brief.", &notes, Some("ja"));
+            let named = compose_system_prompt("Be brief.", "", &notes, Some("ja"));
             assert!(named.ends_with("Answer in Japanese."), "{named}");
             assert!(
                 !named.contains(MIRROR_LANGUAGE_INSTRUCTION),
@@ -5250,7 +5310,7 @@ mod tests {
             );
 
             // And with nothing resolved, the mirror rule is that one.
-            let mirrored = compose_system_prompt("Be brief.", &notes, None);
+            let mirrored = compose_system_prompt("Be brief.", "", &notes, None);
             assert!(
                 mirrored.ends_with(MIRROR_LANGUAGE_INSTRUCTION),
                 "{mirrored}"
@@ -5298,6 +5358,7 @@ mod tests {
         );
         let prompt = compose_system_prompt(
             "Be brief.",
+            "",
             &[FORMATTING_INSTRUCTION.to_string()],
             Some("de"),
         );
@@ -5339,6 +5400,7 @@ mod tests {
     fn a_family_mention_carries_the_askers_language() {
         let prompt = compose_system_prompt(
             "You are a helpful assistant in a family's private chat app.",
+            "",
             &[MENTION_INSTRUCTION.to_string()],
             Some("ru-RU,ru;q=0.9,en;q=0.8"),
         );
@@ -5357,6 +5419,7 @@ mod tests {
     fn a_family_language_wins_as_a_bare_tag() {
         let prompt = compose_system_prompt(
             "You are a helpful assistant in a family's private chat app.",
+            "",
             &[MENTION_INSTRUCTION.to_string()],
             Some("sr-Latn"),
         );
@@ -5369,7 +5432,7 @@ mod tests {
     /// The private thread has no mention note, and still gets the language.
     #[test]
     fn a_private_question_carries_it_too() {
-        let prompt = compose_system_prompt("Be brief.", &[], Some("ja"));
+        let prompt = compose_system_prompt("Be brief.", "", &[], Some("ja"));
         assert_eq!(prompt, "Be brief.\n\nAnswer in Japanese.");
     }
 
@@ -5379,11 +5442,11 @@ mod tests {
     #[test]
     fn nothing_resolved_falls_back_to_mirroring_the_asker() {
         assert_eq!(
-            compose_system_prompt("Be brief.", &[], None),
+            compose_system_prompt("Be brief.", "", &[], None),
             format!("Be brief.\n\n{MIRROR_LANGUAGE_INSTRUCTION}")
         );
         assert_eq!(
-            compose_system_prompt("Be brief.", &[], Some("*")),
+            compose_system_prompt("Be brief.", "", &[], Some("*")),
             format!("Be brief.\n\n{MIRROR_LANGUAGE_INSTRUCTION}")
         );
     }
@@ -5399,6 +5462,7 @@ mod tests {
         );
         let prompt = compose_system_prompt(
             "Be brief.",
+            "",
             &[MENTION_INSTRUCTION.to_string()],
             Some("ru-RU"),
         );
@@ -5409,12 +5473,35 @@ mod tests {
         );
     }
 
+    /// The family owner's instructions go between the server's prompt and
+    /// the notes, under their own introduction, and the language still has
+    /// the last word (protocol.md, "The family's own assistant"). None
+    /// written — or only whitespace — adds nothing at all.
+    #[test]
+    fn the_familys_instructions_follow_the_servers_prompt_and_precede_the_notes() {
+        let notes = [FORMATTING_INSTRUCTION.to_string()];
+        let untuned = compose_system_prompt("Be brief.", "", &notes, Some("de"));
+        assert_eq!(
+            compose_system_prompt("Be brief.", " \n ", &notes, Some("de")),
+            untuned
+        );
+        let tuned = compose_system_prompt("Be brief.", "Call Grandma Oma.", &notes, Some("de"));
+        let family = crate::family_assistant::instructions_part("Call Grandma Oma.")
+            .expect("instructions were written");
+        assert_eq!(
+            tuned,
+            format!("Be brief.\n\n{family}\n\n{FORMATTING_INSTRUCTION}\n\nAnswer in German.")
+        );
+        // With no server prompt they come first.
+        assert!(compose_system_prompt("", "Call Grandma Oma.", &[], None).starts_with(&family));
+    }
+
     /// An empty configured prompt must not leave a blank line in front of
     /// the notes — a prompt starting with whitespace is a prompt that has
     /// been built by string concatenation and not looked at.
     #[test]
     fn an_empty_configured_prompt_leaves_no_blank_line() {
-        let prompt = compose_system_prompt("   ", &["Only this.".to_string()], Some("de"));
+        let prompt = compose_system_prompt("   ", "", &["Only this.".to_string()], Some("de"));
         assert_eq!(prompt, "Only this.\n\nAnswer in German.");
     }
 

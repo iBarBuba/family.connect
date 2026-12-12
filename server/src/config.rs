@@ -189,6 +189,11 @@ pub struct SubscriptionsConfig {
     #[serde(default = "default_paid_transcript_minutes")]
     pub transcript_minutes_per_month: i64,
 
+    /// Facts a paid family's assistant may keep (protocol.md, "The family's
+    /// own assistant"). Not monthly: a count, like the disk. 0 turns it off.
+    #[serde(default = "default_paid_facts")]
+    pub max_facts: i64,
+
     /// The root the App Store chain must end in: always Apple Root CA – G3,
     /// except in tests, which sign with a chain of their own. NOT a config
     /// key — `serde(skip)` keeps a TOML from ever setting it.
@@ -235,6 +240,9 @@ impl SubscriptionsConfig {
     pub fn transcript_ms_limit(&self) -> Option<i64> {
         Self::limit(self.transcript_minutes_per_month).map(|minutes| minutes * 60_000)
     }
+    pub fn fact_limit(&self) -> Option<i64> {
+        Self::limit(self.max_facts)
+    }
 }
 
 impl Default for SubscriptionsConfig {
@@ -250,6 +258,7 @@ impl Default for SubscriptionsConfig {
             ai_tokens_per_month: default_paid_ai_tokens(),
             images_per_month: default_paid_images(),
             transcript_minutes_per_month: default_paid_transcript_minutes(),
+            max_facts: default_paid_facts(),
             trust_root_for_tests: None,
         }
     }
@@ -284,6 +293,10 @@ fn default_paid_images() -> i64 {
 }
 fn default_paid_transcript_minutes() -> i64 {
     120
+}
+
+fn default_paid_facts() -> i64 {
+    200
 }
 
 /// The App Store environments a server may believe. "Xcode" is not one: a
@@ -583,6 +596,14 @@ pub struct AiConfig {
     /// means none: no tool is declared and every request is what it was.
     #[serde(default)]
     pub lookups: AiLookupsConfig,
+
+    /// `[ai.embeddings]` — the deployment that turns a family's facts, and
+    /// the question asked, into vectors to compare (protocol.md, "The
+    /// family's own assistant"). Absent means the family's facts cannot be
+    /// offered: a family keeps its own instructions, and clients are told
+    /// not to show the facts (`assistant.facts`).
+    #[serde(default)]
+    pub embeddings: AiDeployment,
 }
 
 /// How the key is presented to the provider.
@@ -1283,6 +1304,7 @@ impl Default for AiConfig {
             images: AiImagesConfig::default(),
             transcribe: AiTranscribeConfig::default(),
             lookups: AiLookupsConfig::default(),
+            embeddings: AiDeployment::default(),
         }
     }
 }
@@ -1603,6 +1625,39 @@ impl AiConfig {
     pub fn lookups_usable(&self) -> bool {
         self.is_usable() && self.lookups.is_configured()
     }
+
+    /// The deployment that EMBEDS, or `None` when the operator named none.
+    ///
+    /// Unlike `[ai.vision]`, a missing `deployment` does NOT fall back to
+    /// the text deployment's: a chat model answers an embeddings request
+    /// with an error, so an `[ai.embeddings]` with only an `endpoint` is one
+    /// whose endpoint is the whole URL, and one with neither is off.
+    pub fn embeddings_route(&self) -> Option<ModelRoute> {
+        let embeddings = &self.embeddings;
+        if !self.is_usable() || !embeddings.is_configured() {
+            return None;
+        }
+        Some(ModelRoute {
+            url: azure_url(
+                embeddings.endpoint_or(&self.endpoint),
+                embeddings.deployment.trim(),
+                embeddings.api_version_or(&self.api_version),
+                "embeddings",
+            ),
+            api_key: embeddings.api_key_or(&self.api_key).trim().to_string(),
+            auth: embeddings.auth_or(self.auth),
+            model: embeddings.request_model_or("").to_string(),
+            // Meaningless to an embeddings endpoint, carried for the reason
+            // the images route carries it: one route type.
+            max_tokens: self.max_tokens,
+        })
+    }
+
+    /// Whether this server can offer a family's facts at all —
+    /// `assistant.facts`, and the gate on adding one.
+    pub fn facts_usable(&self) -> bool {
+        self.embeddings_route().is_some()
+    }
 }
 
 impl AiDeployment {
@@ -1902,6 +1957,17 @@ pub struct LimitsConfig {
     /// pack is frozen until they remove some.
     #[serde(default = "default_max_pack_items")]
     pub max_pack_items: i64,
+
+    /// Most facts one family's assistant may keep, whatever its plan
+    /// (protocol.md, "The family's own assistant"). Not a plan limit — a
+    /// paid family has a lower one of its own — but the bound on what one
+    /// question costs: every fact of the family is opened and compared on
+    /// every question that uses them.
+    ///
+    /// Lowering it removes nothing: a family already over it cannot add
+    /// until it removes some.
+    #[serde(default = "default_max_assistant_facts")]
+    pub max_assistant_facts: i64,
 
     /// Largest single sticker, in bytes — a pack item's picture, and the
     /// one attachment of a sticker message. 512 KiB by default: room for a
@@ -2206,6 +2272,7 @@ impl Default for LimitsConfig {
             max_board_notes: default_max_board_notes(),
             max_task_items: default_max_task_items(),
             max_pack_items: default_max_pack_items(),
+            max_assistant_facts: default_max_assistant_facts(),
             max_pack_item_bytes: default_max_pack_item_bytes(),
             max_round_video_bytes: None,
             max_family_members: default_max_family_members(),
@@ -2251,7 +2318,7 @@ impl Default for PushConfig {
 }
 
 /// The keys `[ai]` itself takes — the fields of [`AiConfig`], by their
-/// TOML names, plus the four sub-tables. Held beside the struct rather than
+/// TOML names, plus the five sub-tables. Held beside the struct rather than
 /// derived from it because serde offers no way to list a struct's fields,
 /// and `deny_unknown_fields` cannot be used on [`AiImagesConfig`] (serde
 /// refuses it beside `flatten`). The tests hold each list to its struct:
@@ -2275,10 +2342,11 @@ const AI_KEYS: &[&str] = &[
     "images",
     "transcribe",
     "lookups",
+    "embeddings",
 ];
 
-/// The fields of [`AiDeployment`] — what `[ai.vision]` takes, and what
-/// `[ai.images]` takes in addition to [`AI_IMAGES_OWN_KEYS`].
+/// The fields of [`AiDeployment`] — what `[ai.vision]` and `[ai.embeddings]`
+/// take, and what `[ai.images]` takes in addition to [`AI_IMAGES_OWN_KEYS`].
 const AI_DEPLOYMENT_KEYS: &[&str] = &[
     "endpoint",
     "deployment",
@@ -2347,7 +2415,7 @@ fn reject_unknown_ai_keys(raw: &str) -> Result<()> {
         .chain(AI_TRANSCRIBE_OWN_KEYS)
         .copied()
         .collect();
-    let tables: [(&str, Option<&toml::Table>, &[&str]); 5] = [
+    let tables: [(&str, Option<&toml::Table>, &[&str]); 6] = [
         ("[ai]", Some(ai), AI_KEYS),
         (
             "[ai.vision]",
@@ -2368,6 +2436,11 @@ fn reject_unknown_ai_keys(raw: &str) -> Result<()> {
             "[ai.lookups]",
             ai.get("lookups").and_then(toml::Value::as_table),
             AI_LOOKUPS_KEYS,
+        ),
+        (
+            "[ai.embeddings]",
+            ai.get("embeddings").and_then(toml::Value::as_table),
+            AI_DEPLOYMENT_KEYS,
         ),
     ];
     for (name, table, known) in &tables {
@@ -2571,6 +2644,11 @@ impl Config {
         // pretend to be one.
         if self.limits.max_pack_items < 1 {
             anyhow::bail!("limits.max_pack_items must be at least 1");
+        }
+        // The same reasoning as the pack's: 0 is not "facts off" — that is
+        // `[ai.embeddings]` left out — but a list that refuses its first fact.
+        if self.limits.max_assistant_facts < 1 {
+            anyhow::bail!("limits.max_assistant_facts must be at least 1");
         }
         // A sticker goes up through `POST /attachments` like any photo, so
         // a per-item ceiling above the attachment ceiling could never be
@@ -2794,6 +2872,10 @@ fn default_max_task_items() -> i64 {
 /// protocol.md's Limits table: 200 stickers in one family's pack.
 fn default_max_pack_items() -> i64 {
     200
+}
+
+fn default_max_assistant_facts() -> i64 {
+    1000
 }
 
 /// protocol.md's Limits table: 512 KiB for one sticker.
@@ -3133,6 +3215,22 @@ mod tests {
             "{}",
             transcribe.url
         );
+
+        // And the fifth (protocol.md, "The family's own assistant"): its
+        // own deployment, the rest from [ai].
+        assert!(
+            out.contains("\n[ai.embeddings]\n"),
+            "the example documents [ai.embeddings]: {out}"
+        );
+        assert!(cfg.ai.facts_usable(), "a named deployment is on");
+        let embeddings = cfg.ai.embeddings_route().expect("embeddings route");
+        assert!(
+            embeddings
+                .url
+                .contains("/openai/deployments/YOUR-EMBEDDINGS-DEPLOYMENT/embeddings?"),
+            "{}",
+            embeddings.url
+        );
     }
 
     /// THE SILENT OPT-OUT. `contextual = false` under `[ai.vision]` used to
@@ -3197,7 +3295,7 @@ deployment = "draws"
         let mut raw = String::from("[ai]\n");
         for key in AI_KEYS {
             let value = match *key {
-                "vision" | "images" | "transcribe" | "lookups" => continue,
+                "vision" | "images" | "transcribe" | "lookups" | "embeddings" => continue,
                 "enabled" => "true".to_string(),
                 "auth" => "\"bearer\"".to_string(),
                 "max_tokens" | "history_messages" => "7".to_string(),
@@ -3255,7 +3353,18 @@ deployment = "draws"
             };
             raw.push_str(&format!("{key} = {value}\n"));
         }
+        raw.push_str("\n[ai.embeddings]\n");
+        for key in AI_DEPLOYMENT_KEYS {
+            let value = if *key == "auth" {
+                "\"bearer\"".to_string()
+            } else {
+                format!("\"{key}\"")
+            };
+            raw.push_str(&format!("{key} = {value}\n"));
+        }
         let cfg = Config::from_toml_str(&raw).unwrap_or_else(|err| panic!("{err:#}\n{raw}"));
+        assert_eq!(cfg.ai.embeddings.api_version, "api_version");
+        assert_eq!(cfg.ai.embeddings.auth, Some(AuthScheme::Bearer));
         assert_eq!(cfg.ai.lookups.search, Some(SearchProvider::Brave));
         assert_eq!(cfg.ai.lookups.search_key, "search_key");
         assert_eq!(cfg.ai.lookups.weather_key, "weather_key");
@@ -3275,6 +3384,35 @@ deployment = "draws"
         assert_eq!(cfg.ai.images.width, 1024);
         assert!(!cfg.ai.images.contextual);
         assert_eq!(cfg.ai.images.deployment.auth, Some(AuthScheme::Bearer));
+    }
+
+    /// `[ai.embeddings]` is off until it names a deployment (or an endpoint
+    /// of its own), and never borrows the TEXT deployment's name: a chat
+    /// model answers an embeddings request with an error, so inheriting it
+    /// would turn "not configured" into "fails on every question".
+    #[test]
+    fn the_embeddings_deployment_is_its_own_and_inherits_only_the_resource() {
+        let mut cfg = Config::default();
+        cfg.ai.enabled = true;
+        cfg.ai.endpoint = "https://res.openai.azure.com".to_string();
+        cfg.ai.deployment = "chat".to_string();
+        cfg.ai.api_key = "k".to_string();
+        cfg.ai.processor = "Microsoft — Azure OpenAI".to_string();
+        assert!(cfg.ai.embeddings_route().is_none());
+        assert!(!cfg.ai.facts_usable());
+
+        cfg.ai.embeddings.deployment = "embed".to_string();
+        let route = cfg.ai.embeddings_route().expect("named, so on");
+        assert_eq!(
+            route.url,
+            "https://res.openai.azure.com/openai/deployments/embed/embeddings?api-version=2024-10-21"
+        );
+        assert_eq!(route.api_key, "k", "the key comes from [ai]");
+        assert_eq!(route.model, "embed");
+
+        // Without a usable [ai] there is nothing to embed for.
+        cfg.ai.processor.clear();
+        assert!(cfg.ai.embeddings_route().is_none());
     }
 
     /// Everywhere ELSE an unknown key still costs nothing — the contract a

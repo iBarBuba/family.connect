@@ -217,6 +217,7 @@ Canonical codes: `unauthorized`, `invalid_credentials`, `username_taken`, `valid
 `note_not_found`, `not_note_author`, `invalid_note_color`, `invalid_note_size`,
 `invalid_note_font`, `invalid_note_kind`, `invalid_rsvp`, `invalid_task`, `invalid_language`,
 `board_full`, `pack_full`, `pack_item_too_large`, `pack_item_not_found`, `not_pack_item_author`,
+`facts_unavailable`, `facts_full`, `facts_allowance_used`, `fact_not_found`, `not_fact_author`,
 `invalid_pagination`, `device_not_found`, `invalid_poll`, `poll_closed`,
 `assistant_consent_required`, `pictures_unavailable`, `picture_refused`,
 `transcripts_unavailable`, `transcript_not_allowed`, `not_transcribable`, `transcript_refused`,
@@ -297,7 +298,8 @@ Member    {"id": 7, "username": "anna", "display_name": "Anna", "role": "owner|m
 Family    {"id": 3, "name": "The Smiths", "join_policy": "open|approval|closed",
            "created_at": "…", "ai_history": true, "ai_vision": false,
            "ai_history_photos": false, "ai_greeting": false, "ai_faces": false,
-           "ai_transcripts": false, "ai_lookups": false, "greeting_places": []}
+           "ai_transcripts": false, "ai_lookups": false, "greeting_places": [],
+           "ai_instructions": "", "ai_facts": false, "ai_facts_editors": "owner"}
           — plus "invite_code": "ABCD2345" when (and only when) the caller is the owner
           — plus "max_members": 8 when (and only when) the owner has set a cap. ABSENT means
             the family has no cap of its own and only the operator's ceiling binds — absent is
@@ -372,6 +374,21 @@ Family    {"id": 3, "name": "The Smiths", "join_policy": "open|approval|closed",
             family is greeted at all. A client that never heard of it reads an absent key as
             `[]`, which is the truth for every family that predates it — see "Today's weather,
             for places the owner chose"
+          — "ai_instructions" is ALWAYS present too, `""` by default (added 2026-12-11): what the
+            OWNER told the family's assistant to be — its tone, what it is for, what it should not
+            do — at most 2 000 characters, added to the system prompt after the server's own.
+            Every member reads it, because it shapes every answer they get; only the owner sets
+            it. A client that never heard of it reads an absent key as `""`, which is the truth
+            for every family that predates it — see "The family's own assistant"
+          — "ai_facts" is ALWAYS present too, and defaults to FALSE (added 2026-12-11). An
+            EIGHTH switch: whether the facts the family saved for its assistant are SENT — each
+            fact to the embeddings deployment once, and the few closest to a question with that
+            question. Off keeps the facts and sends none of them. INDEPENDENT of the seven
+            above. It does nothing on a server whose `assistant.facts` is false — see "The
+            family's own assistant"
+          — "ai_facts_editors": "owner"|"members", ALWAYS present, "owner" by default (added
+            2026-12-11): who may ADD facts. Whoever added a fact may always remove it, and the
+            owner may remove any — see "The family's own assistant"
           — "member_ceiling": 25 (added 2026-10-30): the most members this family may have
             whatever its owner sets, which is the operator's "max_family_members" or, for a paid
             family, the lower paid limit. A cap picker draws its range from THIS, and falls back to
@@ -546,6 +563,11 @@ PackItem  {"id": 5, "added_by": 7, "attachment": {Attachment}, "created_at": "�
           — one sticker of the family's pack; "family_id" is whose, present on a tombstone too
             (added 2026-10-22). Plus "label" when one was given, and
             "deleted": true INSTEAD of the content fields on a tombstone — see "Sticker pack"
+AssistantFact {"id": 9, "text": "Mia is allergic to peanuts.", "added_by": 7,
+           "created_at": "…"}
+          — one thing the family wants its assistant to know (added 2026-12-11). Every member
+            reads them; "added_by" may name somebody who has since left the family — see "The
+            family's own assistant"
 ```
 
 **A body is plain text on the wire, and always has been.** No markup is parsed, transformed or
@@ -2550,7 +2572,11 @@ and each turned off by `0`. The defaults:
 - **The assistant, per UTC calendar month:** 2 000 000 tokens (prompt plus completion), 30 pictures
   and 120 minutes of transcripts. Usage is the family's own, counted exactly as "Family statistics"
   counts it, from the 1st of the month. The web-search cap stays the daily one it always was
-  (`[ai.lookups] daily_searches_per_family`).
+  (`[ai.lookups] daily_searches_per_family`). *Amended 2026-12-11:* the tokens spent embedding the
+  family's facts and questions count here too (see "The family's own assistant").
+- **Facts the family's assistant keeps** (*added 2026-12-11*): 200 (`max_facts`). A count, like
+  storage, not reset by the month. Adding one at or past it is **`facts_allowance_used` (403)**, and
+  nothing is removed (see "The family's own assistant").
 
 A limit is checked BEFORE the work it would refuse, so one answer may overshoot by its own size, and
 nothing is ever cut off halfway:
@@ -2578,7 +2604,7 @@ Free families have none of these limits. Family statistics show a paid family it
     `product_ids` in the order given;
   - `app_account_token: "6f1c…"`;
   - `unpaid_days: 14`;
-  - `paid_family_limits: {members, storage_bytes, ai_tokens, images, transcript_ms}`, each key
+  - `paid_family_limits: {members, storage_bytes, ai_tokens, images, transcript_ms, facts}`, each key
     present only when that limit is on, so a purchase screen can say what a family gets;
   - `subscription: Subscription | null`, the caller's own: their active subscription, or else the
     one that ended last.
@@ -3108,6 +3134,18 @@ for themselves, and the first consent is not stretched to cover it:
   transcript, the same filter as the paragraph below with one more column. Resetting everybody's
   existing consent instead was considered and rejected: it would punish members whose families
   never turn lookups on.
+
+*Amended 2026-12-11 (#154):* a family may now keep FACTS for its assistant, and they are a new kind
+of thing leaving the server (see "The family's own assistant"). While the family's owner has turned
+`ai_facts` on, the text of each fact goes to the embeddings deployment once — the operator's
+`processor`, like every other model call — and the few facts closest to a question go with it to the
+text model; so do the asking member's own words, to the embeddings deployment, to find them. A
+client says it on the consent screen in one more line of its own: that when the owner has turned
+this on, facts the family saved may be sent with a question, and the question is compared with them
+by `processor`. It asks for no new consent — the first one covers words going to `processor` — and
+adding a fact needs that consent, as asking does (`assistant_consent_required`). A client must not
+say anything that contradicts the line, and one that has not yet added it is incomplete rather than
+untrue, as for the recordings above.
 
 **Recorded on the server, not on the device.** `GET /me` carries `assistant_consent_at`, a
 timestamp or null, and `POST /me/assistant-consent` sets it. Server-side for three reasons: the
@@ -4525,6 +4563,7 @@ per request and the family never sees the seam:
 | a description the images deployment REFUSED — from any of the rows above that reach it, or a board backdrop (2026-09-30) | `[ai]`, then `[ai.images]` once more | the refused description under a fixed instruction to reword it, and then the rewrite, and nothing else — on the `draw_picture` row, the member's own words when there are any, never the refused `prompt` as well (2026-10-01) |
 | the text of a voice note, an audio file or a video, asked for by a member (2026-10-02) | `[ai.transcribe]` | that one recording's sound — the stored file, or the sound track the asking device sent — and the family's language as a hint when it has one (under `api = "speech"`, only when the operator opted in, and never `sr`), plus, under `api = "speech"`, the model's name and the transcription style; no prompt, no words, no history, no picture (see "Transcripts on request") |
 | a question the text model answers by calling `web_search`, `get_weather` or `wikipedia`, when the server, the owner (`ai_lookups`) and the asking member (the lookup consent) have all switched lookups on (2026-10-03) | `[ai]`, up to two lookup rounds, then `[ai]` once more for the answer — each lookup going to the provider in `[ai.lookups]`, not to `processor` | to the text deployment, the usual request with the lookup tools declared, today's date (UTC), and in each later call the earlier calls and their results; to the lookup provider, only the query or place name the model wrote (at most `max_query_chars`, 200 characters by default) and fixed parameters — never the thread, a name, a photograph, a coordinate or the member's identity (see "Looking things up") |
+| a fact a member saves, and every text question, in a family whose owner has turned `ai_facts` on (2026-12-11) | `[ai.embeddings]`, then `[ai]` | to the embeddings deployment, each fact's text once and the asker's own words of each question; to the text deployment, the usual request with up to five of the family's facts as one more note — never another family's (see "The family's own assistant") |
 
 `[ai]` is the section that already existed and it keeps its meaning exactly: it is the TEXT
 deployment, and a server that configures nothing else behaves precisely as it did before — which is
@@ -5494,6 +5533,92 @@ A client that predates this ignores `ai_lookups`, `assistant.lookups` and
 already renders. A server that predates it sends none of those keys, which a client reads as "no
 lookups here" and offers nothing. Nothing in any frame, push or history page changes.
 
+#### The family's own assistant
+
+*Added 2026-12-11 (#154).* A family tunes its own assistant. Nothing is trained: what changes is
+what the server SENDS with each of the family's questions, in two parts, and the first does not
+need the second.
+
+##### The owner's instructions
+
+`Family.ai_instructions` is a text the family's OWNER writes — the assistant's tone, what it is for
+in this family, what it should not do — at most **2 000 characters**, `""` until written, set with
+`PATCH /families/mine` and read by every member on both `GET /me` and `GET /families/mine`. They
+shape every answer a member gets and the assistant would repeat them to anyone who asked, so they
+are no secret from the family.
+
+They go into the system prompt of every text question asked in that family's chats — the private
+`ai` thread, an `@ai` mention, a lookup answer — **after the server's own prompt and before every
+note**, under one fixed line saying the family wrote them and that they are followed unless they
+conflict with what came before. The language line stays the very last thing the model reads. A
+family with none is sent exactly what it was sent before them. A `/draw` carries none of it: a
+picture request is the words after `/draw` and nothing else, as it always was (see "Pictures").
+
+They are the owner's own words to the assistant and need no switch of their own. Every server with
+an assistant takes them: `assistant.instructions` on `GET /families/mine` is `true`.
+
+##### Facts the family wants it to know
+
+Names, birthdays, allergies, the wifi password of the summer house, house rules: things the family
+adds ON PURPOSE, one **`AssistantFact`** each, at most **500 characters**.
+
+- **Who reads them**: every member — `GET /families/mine/assistant/facts`. The assistant can repeat
+  any of them to any member who asks, so the list is not a secret from the family. An answer does
+  not say which facts it used.
+- **Who adds them**: the owner decides — `Family.ai_facts_editors`, `"owner"` (the default) or
+  `"members"`. **Who removes one**: whoever added it, whatever that setting now says, and the owner,
+  any of them; the owner may also remove them **all at once** (`DELETE
+  /families/mine/assistant/facts`). Adding one needs the adder's assistant consent, as asking does:
+  a fact is their words, going to the model.
+- **What leaves the server, and when**: `Family.ai_facts`, an owner's switch **off by default**.
+  While it is on, a fact is sent to the embeddings deployment (`[ai.embeddings]`) when it is
+  saved, and each text question's own words — the asking message, `@ai` taken out — are sent there
+  when it is asked; the **five** facts closest to the question then go to the text deployment with
+  it, as ONE note introduced as background, not instructions, the way lookup results are. While it
+  is off nothing about the facts leaves: a fact saved then is kept and embedded when the switch is
+  turned on (in the background, right away). Turning it off stops facts being sent and keeps them.
+- **Only the family's own**: the facts are those of the family whose chat the question was asked
+  in, and no other family's are ever read for it.
+- **How they are kept**: each fact's text AND its embedding are sealed under the family's key, like
+  everything else a person wrote (see "Stored encrypted"). An embedding of a short text can be
+  turned back into most of that text, so it is kept as sealed as the text is; the server therefore
+  compares them itself rather than in the database, and needs no database extension.
+- **When it cannot**: a failed or refused embedding never fails a save or an answer. The fact is
+  embedded later — a question carries up to fifteen facts still waiting along with its own words —
+  and an answer whose facts cannot be reached right now is given without them. A fact embedded by a
+  deployment since replaced is embedded again before it is compared.
+- **Deletion**: removing a fact, deleting the family and deleting an account each take the rows and
+  their embeddings with them — an account its own facts, in every family (see "Deleting an
+  account"). A member who LEAVES a family leaves their facts behind: the family saved them for
+  itself, and the owner may remove them.
+
+##### Limits
+
+| Bound | Value | Why |
+|---|---|---|
+| Length of the instructions | 2 000 characters | They go with every question |
+| Length of one fact | 500 characters | One fact is one thing to know, and it is embedded whole |
+| Facts sent with one question | 5 | Enough to answer from, small beside the history |
+| Facts one family keeps | `max_assistant_facts`, 1 000 by default | Every fact is compared on every question that uses them; at it, adding answers `facts_full` (409) |
+| Facts a PAID family keeps | 200 (`[subscriptions] max_facts`) | At it, adding answers `facts_allowance_used` (403) and nothing is removed (see "Paid families") |
+
+The tokens spent embedding count toward a paid family's monthly assistant allowance and are recorded
+for Family Statistics: a question's with its answer, a fact's against whoever saved it (or, for the
+facts embedded when the switch is turned on, whoever turned it on).
+
+##### What a server offers, and what old clients and old servers do
+
+`assistant.instructions` and `assistant.facts` on `GET /families/mine`, both always present beside
+`vision`: `facts` is true when the server has an embeddings deployment. A server without one keeps
+the instructions; `POST` of a fact answers `facts_unavailable` (403) there, while the list still
+reads and can still be emptied.
+
+A client that predates this ignores `ai_instructions`, `ai_facts`, `ai_facts_editors` and the two
+booleans, and offers nothing. A server that predates it sends none of those keys, which a client
+reads as "nothing here", and has none of the `…/assistant/facts` endpoints. Nothing in any frame,
+push or history page changes: facts take no frame and no sequence — a client re-reads the list when
+it shows it.
+
 ### Photos, videos, audio, files and locations
 
 A message may carry attachments — up to ten of them: photos, videos, audio, files, in any mix.
@@ -5979,7 +6104,8 @@ it, as they see the rest:
               "storage_bytes": {"used": 3221225472, "limit": 10737418240},
               "ai_tokens": {"used": 812345, "limit": 2000000},
               "images": {"used": 4, "limit": 30},
-              "transcript_ms": {"used": 600000, "limit": 7200000}}
+              "transcript_ms": {"used": 600000, "limit": 7200000},
+              "facts": {"used": 37, "limit": 200}}
 ```
 
 `renews_at` is shown as its UTC calendar day, the 1st, as under `ai_error` above — unlike
@@ -5987,7 +6113,8 @@ it, as they see the rest:
 free family and on a server with subscriptions off. Each limit inside it
 is absent when the operator turned that one off. `storage_bytes.used` is `totals.attachments.stored_bytes`
 plus the family's board pictures, stickers and uploads it has not sent yet, all of which are on the
-disk; previews are not counted. The
+disk; previews are not counted. `facts` (2026-12-11) is the facts the family's assistant keeps, a count
+like the disk and not reset by the month (see "The family's own assistant"). The
 monthly numbers count from the 1st of the month, UTC, where the rest of the statistics count
 everything still here. So the two can differ, and neither is wrong.
 
@@ -6024,7 +6151,8 @@ section says what the server keeps and how, so that nobody reads more into it th
 are never in the database: message bodies, notes and their tasks and places, poll options, transcripts,
 group and family names, usernames and display names, password hashes, birthdays, profile pictures,
 file names, coordinates, voice-note waveforms, reactions, mention names, report excerpts, invite codes,
-push tokens — and every attachment file and preview on disk. PostgreSQL holds only ciphertext there, and
+push tokens, a family owner's instructions to its assistant, the facts a family saves for it and their
+embeddings — and every attachment file and preview on disk. PostgreSQL holds only ciphertext there, and
 the server decrypts in memory to answer. What stays readable is what the server routes, orders and counts
 by: ids, memberships, times, kinds, sizes and switches.
 
@@ -6066,6 +6194,11 @@ so a paid family it owned and handed on is covered only by its new owner's subsc
 families"). Deleting the account cancels nothing at Apple. Before asking for the password, Apple's
 apps tell somebody whose subscription is still active that it goes on renewing until they cancel it,
 and offer to manage it there: Apple asks this of every app that sells subscriptions.
+
+*Amended 2026-12-11 (#154):* the facts the account saved for any family's assistant go with it, with
+their embeddings, in every family. Unlike a message, a fact has no "Deleted account" to stand under:
+it is somebody's words the assistant would go on repeating. Leaving a family keeps them (see "The
+family's own assistant").
 
 *Amended 2026-10-22:* the member's messages in a GROUP stay under "Deleted account", as the family
 chat's do; they leave every group, and a group they were admin of passes to the member who joined it
@@ -6688,9 +6821,9 @@ The picture is never pushed and never travels in a WebSocket frame — a frame c
 |---|---|
 | `POST /families` | `{name}` (1–64 chars) → `201 {family: Family}`. Caller becomes owner; the family chat is created automatically. Since 2026-10-22 an account already in a family may call it too, to start ANOTHER family, under `[families] member_families` (not `registration`), only while it owns none and under the per-account cap: `member_families_disabled` (403), `already_own_a_family` (409), `too_many_families` (409) — see "Several families"; `already_in_family` is no longer raised here. Errors: `already_in_family` (before 2026-10-22); `family_registration_disabled` (403) when the operator has closed this server to new families — see "Starting a family". Since 2026-10-30, with subscriptions on, `subscription_required` (403) when the caller holds no active subscription, checked after every other refusal above — see "Paid families". |
 | `POST /families/join` | `{invite_code}` → `200 {status: "joined"}` (policy `open` — membership immediate) or `200 {status: "pending"}` (policy `approval` — join request created). A family whose policy is `closed` admits nobody: the invite code answers `invalid_invite_code` (404), byte-identical to a code that never existed, so a shut door tells a stranger nothing — the same non-enumeration reasoning the avatar and password-reset endpoints follow. A family that is full answers `family_full` (409) — full meaning at its own `max_members`, or at the operator's ceiling when it has set none, because a valve that limited only what an owner may TYPE would hold nothing shut. The checks run in order — closed, then already in a family, then a pending request, then full — so a closed family answers `invalid_invite_code` whatever else is true of it, and under policy `approval` this door is where the REQUEST is created and the cap is read there too, then read again at approval. `family_full` does admit that the code is real, and that is the one thing this endpoint tells a stranger: the alternative is telling an invited member their code is invalid on the day the family filled up, which costs a real person a real join, where a closed family's code may be years old and in anybody's hands. Since 2026-10-22 both answers also carry `family_id`, the family the code belongs to, so a client in several families knows which one it joined or is waiting on; and an account already in a family may join another this way (see "Several families"): `already_in_family` then means already a member of THIS family, and an account at `max_families_per_account` is `too_many_families` (409). Errors: `invalid_invite_code` (404), `already_in_family`, `join_request_pending`, `family_full`, `too_many_families` (409). |
-| `GET /families/mine` | Since 2026-10-22 also `GET /families/{id}` for any family the caller is in, and `mine` means the home family; every endpoint below has the same `/families/{id}/…` form, and its form without an id means the home family (see "Several families"; `family_not_found` (404) for a family the caller is not in). → `200 {family: Family, members: [Member], former_members: [Member], max_board_seq: 88, max_pack_seq: 14, max_pack_items: 200, max_pack_item_bytes: 524288, max_round_video_ms: 60000, max_round_video_bytes: 12582912, assistant: {user_id, display_name, mention, draw, vision, images, transcribe, transcribe_max_bytes?, lookups?, greeting_weather}}`. `former_members` carries the accounts that were deleted while in this family, each with `"deleted": true` and no `role`; it is omitted when there are none, and it exists so a client can name the messages, notes and reactions they left behind (see "Deleting an account"). Nothing else counts them as members. `max_board_seq` is omitted while the board is empty and untouched — it is how a client knows whether a board catch-up is worth a request. `max_pack_seq` is the same mark for the family's sticker pack, omitted while the pack is empty and untouched; `max_pack_items` and `max_pack_item_bytes` are the pack's two ceilings, ALWAYS present on a server that has packs — so their absence is how a client knows this server predates them and offers no stickers (see "Sticker pack"). `max_round_video_ms` (fixed at 60 000) and `max_round_video_bytes` (12 MiB, or `max_attachment_bytes` when that is lower, unless the operator set it — always the ceiling in force) are the two limits of a video message, ALWAYS present on a server that has them — so their absence is how a client knows to offer no way of recording one (see "Video messages", 2026-10-05). `assistant` is present only when the server has one configured, and is how a client both NAMES its messages in the family chat and knows whether to offer `@ai` at all (see "Mentioning the assistant in the family chat"); it is not a member and is not in `members`. Its `vision` and `images` booleans say whether this SERVER can look at a picture and make one — a client offers to attach a picture in an `ai` chat only when `vision` and the family's own `ai_vision` are both true, and offers `draw` (the `/draw` token) only when `images` is true (see "Pictures"). Its `transcribe` boolean says whether this SERVER can turn a recording into text, and `transcribe_max_bytes` — present only when `transcribe` is true — is the most bytes of sound one transcript request may send; a client offers "Show text" on a voice note, audio file or video only when `transcribe` is true (see "Transcripts on request"). Its `lookups` array (2026-10-03) names the providers the assistant may look things up in — `"Brave Search"` or `"SearXNG"`, `"Open-Meteo"`, `"Wikipedia"`, each only when configured — and is ABSENT, never `[]`, when the server has none; a client names them on the consent screen and beside the owner's `ai_lookups` switch, and offers that switch only when the array is present (see "Looking things up"). Its `greeting_weather` boolean (2026-10-03), ALWAYS present whenever the object is, says whether the daily greeting can carry today's forecast for the family's `greeting_places`: true exactly when this server posts greetings (`greetings_enabled` on `GET /me`) and has `[ai.lookups] weather` on; a client offers the places field beside the greeting switch only when it is true (see "Today's weather, for places the owner chose"). `family.invite_code` present for the owner only. Plus `blocked_user_ids: [11, 14]` as on `GET /me`, always present and `[]` when empty, and a complete state-set there too. Plus `next_owner_user_id: 11`, present for the OWNER only, naming the member who would inherit the family if the owner left right now — the same rule as "Deleting an account", computed once server-side so the leave dialog can say who it is instead of two clients computing it and eventually disagreeing (the roster does not carry join times, so no client could compute it anyway); omitted when the owner is the sole member. It is a PREDICTION and takes no frame of its own: any `member_joined` or `member_left` can change the answer, so a client re-reads `GET /families/mine` immediately before it shows the leave dialog and never names a successor from a cached value. Absence on that fresh read means the owner is the last member and leaving DELETES the family, which is a different dialog and a different confirmation. Error: `not_in_family`. |
+| `GET /families/mine` | Since 2026-10-22 also `GET /families/{id}` for any family the caller is in, and `mine` means the home family; every endpoint below has the same `/families/{id}/…` form, and its form without an id means the home family (see "Several families"; `family_not_found` (404) for a family the caller is not in). → `200 {family: Family, members: [Member], former_members: [Member], max_board_seq: 88, max_pack_seq: 14, max_pack_items: 200, max_pack_item_bytes: 524288, max_round_video_ms: 60000, max_round_video_bytes: 12582912, assistant: {user_id, display_name, mention, draw, vision, images, transcribe, transcribe_max_bytes?, lookups?, greeting_weather, instructions, facts}}`. `former_members` carries the accounts that were deleted while in this family, each with `"deleted": true` and no `role`; it is omitted when there are none, and it exists so a client can name the messages, notes and reactions they left behind (see "Deleting an account"). Nothing else counts them as members. `max_board_seq` is omitted while the board is empty and untouched — it is how a client knows whether a board catch-up is worth a request. `max_pack_seq` is the same mark for the family's sticker pack, omitted while the pack is empty and untouched; `max_pack_items` and `max_pack_item_bytes` are the pack's two ceilings, ALWAYS present on a server that has packs — so their absence is how a client knows this server predates them and offers no stickers (see "Sticker pack"). `max_round_video_ms` (fixed at 60 000) and `max_round_video_bytes` (12 MiB, or `max_attachment_bytes` when that is lower, unless the operator set it — always the ceiling in force) are the two limits of a video message, ALWAYS present on a server that has them — so their absence is how a client knows to offer no way of recording one (see "Video messages", 2026-10-05). `assistant` is present only when the server has one configured, and is how a client both NAMES its messages in the family chat and knows whether to offer `@ai` at all (see "Mentioning the assistant in the family chat"); it is not a member and is not in `members`. Its `vision` and `images` booleans say whether this SERVER can look at a picture and make one — a client offers to attach a picture in an `ai` chat only when `vision` and the family's own `ai_vision` are both true, and offers `draw` (the `/draw` token) only when `images` is true (see "Pictures"). Its `transcribe` boolean says whether this SERVER can turn a recording into text, and `transcribe_max_bytes` — present only when `transcribe` is true — is the most bytes of sound one transcript request may send; a client offers "Show text" on a voice note, audio file or video only when `transcribe` is true (see "Transcripts on request"). Its `lookups` array (2026-10-03) names the providers the assistant may look things up in — `"Brave Search"` or `"SearXNG"`, `"Open-Meteo"`, `"Wikipedia"`, each only when configured — and is ABSENT, never `[]`, when the server has none; a client names them on the consent screen and beside the owner's `ai_lookups` switch, and offers that switch only when the array is present (see "Looking things up"). Its `greeting_weather` boolean (2026-10-03), ALWAYS present whenever the object is, says whether the daily greeting can carry today's forecast for the family's `greeting_places`: true exactly when this server posts greetings (`greetings_enabled` on `GET /me`) and has `[ai.lookups] weather` on; a client offers the places field beside the greeting switch only when it is true (see "Today's weather, for places the owner chose"). Its `instructions` and `facts` booleans (2026-12-11), ALWAYS present whenever the object is, say which halves of the family's own assistant this SERVER offers: `instructions` is true on every server that has them, and `facts` is true when it also has an embeddings deployment; a client offers the owner's instructions field only when `instructions` is true, and the facts list and the `ai_facts` switch only when `facts` is (see "The family's own assistant"). `family.invite_code` present for the owner only. Plus `blocked_user_ids: [11, 14]` as on `GET /me`, always present and `[]` when empty, and a complete state-set there too. Plus `next_owner_user_id: 11`, present for the OWNER only, naming the member who would inherit the family if the owner left right now — the same rule as "Deleting an account", computed once server-side so the leave dialog can say who it is instead of two clients computing it and eventually disagreeing (the roster does not carry join times, so no client could compute it anyway); omitted when the owner is the sole member. It is a PREDICTION and takes no frame of its own: any `member_joined` or `member_left` can change the answer, so a client re-reads `GET /families/mine` immediately before it shows the leave dialog and never names a successor from a cached value. Absence on that fresh read means the owner is the last member and leaving DELETES the family, which is a different dialog and a different confirmation. Error: `not_in_family`. |
 | `POST /families/invite-code/rotate` | (owner) → `200 {invite_code}`. Old code stops working; pending requests survive. |
-| `PATCH /families/mine` | (owner) `{join_policy?: "open"\|"approval"\|"closed", max_members?: int\|null, language?: "ru"\|null, ai_history?: true\|false, ai_vision?: true\|false, ai_history_photos?: true\|false, ai_greeting?: true\|false, ai_faces?: true\|false, ai_transcripts?: true\|false, ai_lookups?: true\|false, greeting_places?: ["Moscow", "Belgrade"]}` → `200 {family: Family}`. Every field is optional and which fields are PRESENT decides what changes, exactly as on a board note — sending none of them is a valid no-op that answers with the family unchanged. `"language": null` CLEARS the family's language and `"max_members": null` CLEARS the cap, while leaving either key out entirely leaves it alone — these are **the two places** in this protocol where sending a `null` means something a missing key does not (see "The family's language"). `ai_history` is NOT such a place: it is a boolean with a real default, absent leaves it alone, and there is nothing for a `null` to mean (see "Mentioning the assistant in the family chat"); `ai_vision` is a second boolean of exactly that shape, differing only in defaulting to FALSE (see "Pictures"); `ai_history_photos` is a third, defaulting to FALSE, and the one with a rule between it and its neighbour: it may only be `true` while `ai_vision` is — sending `true` for it while `ai_vision` is off, or would be off after this same request, is `validation`, and turning `ai_vision` off turns it off in the same write whether or not the request mentioned it (see "Recent photos from the family chat"). A cap must be between 1 and the operator's ceiling (`limits.max_family_members`). A cap BELOW the family's current size is ACCEPTED and acts as a freeze — nobody new until people leave — rather than being refused: an owner who inherits a large family must still be able to shut the door, and the cap is read at the door and never enforced over the room. `ai_greeting` is a FOURTH boolean of the same shape, defaulting to FALSE, and it is the one with no rule between it and any neighbour: it is about whether the assistant speaks unprompted, not about what it may be shown, so it may be set true or false regardless of the other three and it is never cleared by any of them (see "The daily greeting"). `ai_faces` is a FIFTH, defaulting to FALSE, under exactly `ai_history_photos`'s rule: it may only be `true` while `ai_vision` is — `true` while `ai_vision` is off, or would be off after this same request, is `validation` — and turning `ai_vision` off turns it off in the same write whether or not the request mentioned it (see "Profile pictures of members"). `ai_transcripts` is a SIXTH, defaulting to FALSE, and like `ai_greeting` bound to none of the others: it decides whether a member may ask for the text of ANOTHER member's recording in the family chat, so it may be set true or false regardless of the other five and is never cleared by any of them (see "Transcripts on request"). `ai_lookups` is a SEVENTH, defaulting to FALSE, and bound to none of the others either: it decides whether the assistant may look things up for this family, sending a query it wrote to the providers `assistant.lookups` names, so it may be set regardless of the other six — and on a server with no lookup source, where it does nothing — and is never cleared by any of them (see "Looking things up"). `greeting_places` (2026-10-03) is not a switch but a list, and it REPLACES the stored one: at most 3 names, each trimmed with inner whitespace folded, non-empty, without control characters and at most 80 characters; a name equal to an earlier one once both are lower-cased is dropped silently, and the three are counted after that; `[]` clears it, absent leaves it alone, and `null` is `validation`. The answer carries the list as kept (see "Today's weather, for places the owner chose"). Errors: `not_family_owner` (403), `validation` (a `join_policy` that is none of the three, a `max_members` outside 1..ceiling — since 2026-10-30 the ceiling is the family's `member_ceiling`, `ai_history_photos: true` or `ai_faces: true` without `ai_vision`, or a `greeting_places` that is `null`, not an array of strings, longer than 3 after duplicates are dropped, or holds a name that is empty, too long or has a control character), `invalid_language`. |
+| `PATCH /families/mine` | (owner) `{join_policy?: "open"\|"approval"\|"closed", max_members?: int\|null, language?: "ru"\|null, ai_history?: true\|false, ai_vision?: true\|false, ai_history_photos?: true\|false, ai_greeting?: true\|false, ai_faces?: true\|false, ai_transcripts?: true\|false, ai_lookups?: true\|false, greeting_places?: ["Moscow", "Belgrade"], ai_instructions?: "Answer briefly.", ai_facts?: true\|false, ai_facts_editors?: "owner"\|"members"}` → `200 {family: Family}`. Every field is optional and which fields are PRESENT decides what changes, exactly as on a board note — sending none of them is a valid no-op that answers with the family unchanged. `"language": null` CLEARS the family's language and `"max_members": null` CLEARS the cap, while leaving either key out entirely leaves it alone — these are **the two places** in this protocol where sending a `null` means something a missing key does not (see "The family's language"). `ai_history` is NOT such a place: it is a boolean with a real default, absent leaves it alone, and there is nothing for a `null` to mean (see "Mentioning the assistant in the family chat"); `ai_vision` is a second boolean of exactly that shape, differing only in defaulting to FALSE (see "Pictures"); `ai_history_photos` is a third, defaulting to FALSE, and the one with a rule between it and its neighbour: it may only be `true` while `ai_vision` is — sending `true` for it while `ai_vision` is off, or would be off after this same request, is `validation`, and turning `ai_vision` off turns it off in the same write whether or not the request mentioned it (see "Recent photos from the family chat"). A cap must be between 1 and the operator's ceiling (`limits.max_family_members`). A cap BELOW the family's current size is ACCEPTED and acts as a freeze — nobody new until people leave — rather than being refused: an owner who inherits a large family must still be able to shut the door, and the cap is read at the door and never enforced over the room. `ai_greeting` is a FOURTH boolean of the same shape, defaulting to FALSE, and it is the one with no rule between it and any neighbour: it is about whether the assistant speaks unprompted, not about what it may be shown, so it may be set true or false regardless of the other three and it is never cleared by any of them (see "The daily greeting"). `ai_faces` is a FIFTH, defaulting to FALSE, under exactly `ai_history_photos`'s rule: it may only be `true` while `ai_vision` is — `true` while `ai_vision` is off, or would be off after this same request, is `validation` — and turning `ai_vision` off turns it off in the same write whether or not the request mentioned it (see "Profile pictures of members"). `ai_transcripts` is a SIXTH, defaulting to FALSE, and like `ai_greeting` bound to none of the others: it decides whether a member may ask for the text of ANOTHER member's recording in the family chat, so it may be set true or false regardless of the other five and is never cleared by any of them (see "Transcripts on request"). `ai_lookups` is a SEVENTH, defaulting to FALSE, and bound to none of the others either: it decides whether the assistant may look things up for this family, sending a query it wrote to the providers `assistant.lookups` names, so it may be set regardless of the other six — and on a server with no lookup source, where it does nothing — and is never cleared by any of them (see "Looking things up"). `greeting_places` (2026-10-03) is not a switch but a list, and it REPLACES the stored one: at most 3 names, each trimmed with inner whitespace folded, non-empty, without control characters and at most 80 characters; a name equal to an earlier one once both are lower-cased is dropped silently, and the three are counted after that; `[]` clears it, absent leaves it alone, and `null` is `validation`. The answer carries the list as kept (see "Today's weather, for places the owner chose"). `ai_instructions` (2026-12-11) REPLACES the owner's instructions: trimmed, line breaks kept and `\r\n` stored as `\n`, tabs allowed and no other control character, at most 2 000 characters; `""` (or only whitespace) clears them, absent leaves them alone, and `null` is `validation`. `ai_facts` is an EIGHTH switch, defaulting to FALSE and bound to none of the others: whether the family's facts are sent; turning it on also embeds, in the background, the facts saved while it was off. `ai_facts_editors` is `"owner"` (the default) or `"members"`: who may add facts (see "The family's own assistant"). Errors: `not_family_owner` (403), `validation` (an `ai_instructions` that is `null`, over 2 000 characters or has a control character, an `ai_facts_editors` that is neither value, a `join_policy` that is none of the three, a `max_members` outside 1..ceiling — since 2026-10-30 the ceiling is the family's `member_ceiling`, `ai_history_photos: true` or `ai_faces: true` without `ai_vision`, or a `greeting_places` that is `null`, not an array of strings, longer than 3 after duplicates are dropped, or holds a name that is empty, too long or has a control character), `invalid_language`. |
 | `GET /families/join-requests` | (owner) → `200 {requests: [JoinRequest]}` (pending only). |
 | `POST /families/join-requests/{id}/approve` | (owner) → `200 {member: Member}`. Since 2026-10-22 the requester's cap of families is read here too: `too_many_families` (409) leaves the request PENDING, as `family_full` does (see "Several families"). The cap is re-checked here, because the roster can fill between a request and the decision: `family_full` (409), which leaves the request PENDING — a full family is a temporary condition and not a decision, and the owner may approve it again once a seat frees. The cap counts the rows in `members`, the owner included; `former_members` do not count, and a pending request reserves nothing — three members, a cap of four and two pending requests means the first approval succeeds and the second is `family_full`. Closing the family does NOT touch requests that were already pending, and the owner may still approve them — closing is about the invite code, and an approval is the deliberate act of the person who closed it. Errors: `join_request_not_pending`, `user_already_in_family`, `family_full` (409). |
 | `POST /families/join-requests/{id}/reject` | (owner) → `204`. Error: `join_request_not_pending`. |
@@ -6742,6 +6875,10 @@ Since 2026-10-22 every path below also has the form `/families/{id}/pack…` for
 | `GET /families/mine/pack/changes` | Query: `after_seq` (default 0), `limit` (default 50, max 200) → `200 {items: [PackItem]}` ordered by `pack_seq` ascending, INCLUDING tombstones — the pack catch-up, looped until a short page. Errors: `not_in_family`, `invalid_pagination`. |
 | `POST /families/mine/pack` | `{attachment_id, label?}` → `201 {item: PackItem}`, or `200 {item: PackItem}` when the pack already holds it — the same `attachment_id` claimed again, or a second upload of bytes the pack already holds, which is then dropped, so the item's `attachment.id` is NOT the id that was sent; a `200` adds nothing, takes no seq and fans nothing out. ANY member may add. `attachment_id` is a `kind=photo` upload the caller made in THIS family, `image/webp` or `image/png`, no larger than `max_pack_item_bytes`, that nothing else has claimed. `label` is optional, trimmed, at most 64 characters. The checks run in this order, so the answer is the most basic thing wrong: the label, the attachment's existence, its type, whether it is taken, its size, whether the pack already holds those bytes, and only then whether the pack is full. Errors: `validation` (a label over 64 characters), `attachment_not_found` (404 — no such upload, or not the caller's: the same answer), `attachment_expired` (404), `invalid_attachment` (400 — not a photo, or a photo that is neither WebP nor PNG), `attachment_already_used` (409 — on a message or a board note), `pack_item_too_large` (413), `pack_full` (409, at `max_pack_items`), `not_in_family`. |
 | `DELETE /families/mine/pack/{id}` | → `204`. Whoever added the item, or the family OWNER. Idempotent: removing an item already removed is still `204` and takes no new seq. The item tombstones and its picture goes with it — the row, and the file once no other row names those bytes; messages sent with that sticker are untouched. Errors: `pack_item_not_found` (404 — no such item in the caller's family), `not_pack_item_author` (403), `not_in_family`. |
+| `GET /families/mine/assistant/facts` | → `200 {facts: [AssistantFact]}`, oldest first. EVERY member, whatever the owner's switches and whatever this server offers — a family must always be able to see, and so remove, what it saved (see "The family's own assistant", 2026-12-11). Not paged: a family keeps at most `max_assistant_facts`. Error: `not_in_family`. |
+| `POST /families/mine/assistant/facts` | `{text}` → `201 {fact: AssistantFact}`. The OWNER, or any member while the family's `ai_facts_editors` is `"members"`. `text` is trimmed, must not be empty, and is at most 500 characters, line breaks and tabs allowed, no other control character. The fact is saved, then — only while `ai_facts` is on — sent to the embeddings deployment; a failed or refused embedding never fails the save, and the fact is embedded later. The checks run in this order: the text, the server, who may add, the caller's assistant consent, the server's ceiling, a paid family's allowance. Errors: `validation`, `facts_unavailable` (403 — `assistant.facts` is false), `not_family_owner` (403 — owner only), `assistant_consent_required` (403), `facts_full` (409, at `max_assistant_facts`), `facts_allowance_used` (403 — a paid family at its allowance; nothing is removed), `not_in_family`. |
+| `DELETE /families/mine/assistant/facts/{id}` | → `204`. Whoever added the fact, or the family OWNER — the author whatever `ai_facts_editors` now says. The fact and its embedding are deleted, not tombstoned. Errors: `fact_not_found` (404 — no such fact in this family), `not_fact_author` (403), `not_in_family`. |
+| `DELETE /families/mine/assistant/facts` | (owner) → `204`. Every fact of the family, with their embeddings, at once. Errors: `not_family_owner` (403). |
 
 ### Chats & messages
 
@@ -7506,6 +7643,10 @@ unregistered deletes the row, as an ordinary push would.
 | Items in one family's sticker pack | 200 (`limits.max_pack_items`) |
 | One sticker — a pack item, or a sticker message's picture | 512 KiB (`limits.max_pack_item_bytes`); 512 × 512 pixels is a CLIENT rule, the server never decodes |
 | Sticker label | 64 chars (fixed) |
+| The family owner's instructions to the assistant | 2 000 chars (fixed) |
+| One fact for the family's assistant | 500 chars (fixed) |
+| Facts one family's assistant keeps | 1 000 (`limits.max_assistant_facts`); a paid family 200 (`[subscriptions] max_facts`) |
+| Facts sent with one question | 5 (fixed) |
 | A video message's length | 60 000 ms (fixed, sent as `max_round_video_ms`); clients stop 500 ms short |
 | A video message's bytes | 12 MiB, or `limits.max_attachment_bytes` when that is lower (`limits.max_round_video_bytes`; when set, 1 to `max_attachment_bytes`); a square of at most 720 on a side is a DECLARED check, never a measured one |
 | Call ring timeout | 45 s |
