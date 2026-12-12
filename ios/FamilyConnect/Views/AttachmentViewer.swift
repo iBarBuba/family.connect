@@ -132,22 +132,25 @@ struct AttachmentViewer: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            // Share is also how this gets saved: the sheet's own "Save
-            // Image" / "Save Video" put it in the library.
-            Button {
-                let item = current
-                dismiss()
-                onShare(item)
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .background(.black.opacity(0.45), in: Circle())
-                    .contentShape(Circle().inset(by: -6))
+            HStack(alignment: .top, spacing: 10) {
+                PhotoCopyControl(attachment: current)
+
+                // Share also provides Save Image and Save Video.
+                Button {
+                    let item = current
+                    dismiss()
+                    onShare(item)
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(10)
+                        .background(.black.opacity(0.45), in: Circle())
+                        .contentShape(Circle().inset(by: -6))
+                }
+                .accessibilityLabel("Share")
             }
             .padding(16)
-            .accessibilityLabel("Share")
         }
         .statusBarHidden()
     }
