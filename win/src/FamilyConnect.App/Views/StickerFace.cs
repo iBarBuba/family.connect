@@ -168,7 +168,7 @@ internal sealed class StickerFace(AppServices services, Connection connection)
         {
             title.Text = string.Empty;
             title.Inlines.Clear();
-            foreach (var (text, userId) in Mentions.Runs(words, [.. named.Select(mention => new Named(mention.UserId, mention.Name))]))
+            foreach (var (text, userId) in Mentions.Runs(words, (Named[])[.. named.Select(mention => new Named(mention.UserId, mention.Name))]))
             {
                 title.Inlines.Add(new Run { Text = text, FontWeight = userId is null ? FontWeights.Normal : FontWeights.SemiBold });
             }

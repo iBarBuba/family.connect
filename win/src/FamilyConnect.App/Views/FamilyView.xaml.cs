@@ -301,7 +301,7 @@ public sealed partial class FamilyView : UserControl
         {
             if (invitation.FamilyId == connection.Session.State.CurrentFamilyId && invitation.User.Id != connection.Session.State.Me?.Id)
             {
-                invitations = [.. invitations.Where(held => held.Id != invitation.Id), invitation];
+                invitations = (InvitationDto[])[.. invitations.Where(held => held.Id != invitation.Id), invitation];
                 Draw();
             }
         });
@@ -309,7 +309,7 @@ public sealed partial class FamilyView : UserControl
         {
             if (invitations.Any(held => held.Id == invitationId))
             {
-                invitations = [.. invitations.Where(held => held.Id != invitationId)];
+                invitations = (InvitationDto[])[.. invitations.Where(held => held.Id != invitationId)];
                 Draw();
             }
         });
@@ -1470,7 +1470,7 @@ public sealed partial class FamilyView : UserControl
             }
             else
             {
-                invitations = [.. invitations.Where(held => held.Id != invitationId)];
+                invitations = (InvitationDto[])[.. invitations.Where(held => held.Id != invitationId)];
             }
         }
         catch (Exception e)

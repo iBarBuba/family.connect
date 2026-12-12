@@ -140,7 +140,7 @@ internal sealed class VoiceRecorder : IAsyncDisposable
     /// the null at the end — what 1.1 recorded with, whose numbers are whatever Windows chooses.
     /// </summary>
     private static IReadOnlyList<AacEncoding?> Encodes { get; } =
-        [.. MediaEncoding.VoiceNoteAttempts().Select(aac => (AacEncoding?)aac), null];
+        (AacEncoding?[])[.. MediaEncoding.VoiceNoteAttempts().Select(aac => (AacEncoding?)aac), null];
 
     /// <summary>Ask for the microphone and start. Windows asks the person the first time; a refusal is said out loud.</summary>
     /// <param name="speakFirst">
