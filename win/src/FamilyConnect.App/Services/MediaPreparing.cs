@@ -1387,7 +1387,7 @@ internal static class MediaPreparing
         try
         {
             return await file.Properties.RetrievePropertiesAsync(
-                [ShellFrameRate, ShellVideoBitrate, ShellAudioBitrate, ShellAudioChannels, ShellAudioSampleRate]);
+                (string[])[ShellFrameRate, ShellVideoBitrate, ShellAudioBitrate, ShellAudioChannels, ShellAudioSampleRate]);
         }
         catch (Exception e)
         {
