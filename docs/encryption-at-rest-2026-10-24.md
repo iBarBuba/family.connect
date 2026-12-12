@@ -81,7 +81,7 @@ Since #88 an account can be in several families and a direct chat belongs to two
 
 | Key | Seals | Gone when |
 | --- | --- | --- |
-| **family** | the family's name, invite code and greeting places; join requests; member reports; the family chat; the board; the sticker pack | the family is deleted |
+| **family** | the family's name, invite code and greeting places; join requests; member reports; the family chat; the board; the sticker pack; the owner's instructions to the assistant and the facts kept for it, embeddings included (#154) | the family is deleted |
 | **conversation** — one per group, direct chat and assistant chat | that conversation's messages, reactions, mentions, poll options, transcripts, and the assistant reports about it | the group is deleted; a direct or assistant chat is deleted with its account, or an assistant chat with its family |
 | **account** | username, display name, password hash, birthday, profile picture, push and VoIP tokens | the account is deleted; its tombstone is re-sealed under a new key |
 | **file** — one per stored file | the file and its preview | never on its own: it is wrapped by the key of whatever holds the file |
@@ -163,7 +163,14 @@ and enforces** stays plain.
 | `message_reactions.emoji`; `message_mentions.name`, `note_mentions.name` | flags: `ai_*`, `sticker`, `round`, `animation`, … |
 | `member_reports.message_excerpt`; `assistant_reports.message_excerpt`, `note` | |
 | `pack_items.label`; `join_requests.invite_code_used` | |
+| `families.ai_instructions`; `assistant_facts.text`, `embedding` (#154) | `assistant_facts.embedding_model`, the deployment that made a vector |
 | `devices.push_token`, `voip_token` | |
+
+*Added 2026-12-11 (#154):* an EMBEDDING counts as what a person wrote. A vector of a short text can be turned back
+into most of that text, so a plain one — a `pgvector` column, which the issue first proposed — would hand a family's
+facts to whoever has the database without the key file, and would keep them in every backup after the family's key
+is destroyed. They are sealed like the text, and the server ranks a family's facts itself, in memory, which is why
+`[limits] max_assistant_facts` exists.
 
 A sealed password hash also works as a pepper: a leaked dump cannot be put to offline guessing.
 

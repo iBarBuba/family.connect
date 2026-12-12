@@ -1607,6 +1607,103 @@ pub async fn rephrase_description(
     Ok((rewrite, streamed.usage))
 }
 
+/// Vectors for `inputs`, one each and in the same order, from the embeddings
+/// deployment (protocol.md, "The family's own assistant").
+///
+/// One request for the lot: the question and any facts that still need a
+/// vector travel together, so a question costs one round trip whatever it
+/// had to catch up on. The provider may answer `data` in any order, so each
+/// vector is placed by its `index` and a missing or doubled one fails the
+/// call rather than pairing a fact with another fact's vector.
+///
+/// Nothing of the inputs is logged, here or in the error: they are facts a
+/// family wrote and a member's question.
+pub async fn embed(
+    client: &reqwest::Client,
+    route: &ModelRoute,
+    inputs: &[String],
+) -> Result<(Vec<Vec<f32>>, Usage)> {
+    if inputs.is_empty() {
+        return Ok((Vec::new(), Usage::default()));
+    }
+    let mut body = json!({ "input": inputs });
+    if !route.model.is_empty() {
+        body["model"] = json!(route.model);
+    }
+    let response = with_key(client.post(&route.url), route)
+        .json(&body)
+        .send()
+        .await
+        .context("asking for embeddings")?;
+    let status = response.status();
+    if !status.is_success() {
+        let detail = response.text().await.unwrap_or_default();
+        return Err(provider_error(
+            status,
+            format!(
+                "embeddings returned {status} for {}: {}",
+                route.url,
+                loggable_detail(&detail)
+            ),
+            &detail,
+        ));
+    }
+    let payload: EmbeddingsResponse = response.json().await.context("reading the embeddings")?;
+    vectors_in_order(payload, inputs.len())
+}
+
+#[derive(Deserialize)]
+struct EmbeddingsResponse {
+    #[serde(default)]
+    data: Vec<EmbeddingItem>,
+    #[serde(default)]
+    usage: EmbeddingsUsage,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingItem {
+    index: usize,
+    embedding: Vec<f32>,
+}
+
+/// An embeddings response counts only what went IN; there is no completion.
+#[derive(Default, Deserialize)]
+struct EmbeddingsUsage {
+    #[serde(default)]
+    prompt_tokens: i32,
+}
+
+/// `data` by `index`, all of `0..expected` exactly once, every vector the
+/// same non-zero length.
+fn vectors_in_order(
+    payload: EmbeddingsResponse,
+    expected: usize,
+) -> Result<(Vec<Vec<f32>>, Usage)> {
+    let mut slots: Vec<Option<Vec<f32>>> = vec![None; expected];
+    for item in payload.data {
+        let Some(slot) = slots.get_mut(item.index) else {
+            bail!("embeddings answered an index past the {expected} inputs sent");
+        };
+        if slot.is_some() {
+            bail!("embeddings answered one index twice");
+        }
+        *slot = Some(item.embedding);
+    }
+    let vectors: Vec<Vec<f32>> = slots
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or_else(|| anyhow::anyhow!("embeddings left an input without a vector"))?;
+    let width = vectors.first().map_or(0, Vec::len);
+    if width == 0 || vectors.iter().any(|vector| vector.len() != width) {
+        bail!("embeddings answered vectors of no or differing lengths");
+    }
+    let usage = Usage {
+        prompt_tokens: payload.usage.prompt_tokens.max(0),
+        completion_tokens: 0,
+    };
+    Ok((vectors, usage))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3327,5 +3424,45 @@ mod tests {
             json!({"role": "tool", "tool_call_id": "call_b", "content": "b"})
         );
         assert!(body.get("tools").is_none());
+    }
+    fn embeddings(body: Value) -> EmbeddingsResponse {
+        serde_json::from_value(body).expect("an embeddings body")
+    }
+
+    /// The provider may answer out of order; each vector goes back to the
+    /// input it was made from, and the usage is the input tokens alone.
+    #[test]
+    fn embeddings_are_placed_by_index_not_by_position() {
+        let (vectors, usage) = vectors_in_order(
+            embeddings(json!({
+                "data": [
+                    {"index": 1, "embedding": [0.0, 1.0]},
+                    {"index": 0, "embedding": [1.0, 0.0]},
+                ],
+                "usage": {"prompt_tokens": 7, "total_tokens": 7},
+            })),
+            2,
+        )
+        .expect("two vectors for two inputs");
+        assert_eq!(vectors, vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
+        assert_eq!((usage.prompt_tokens, usage.completion_tokens), (7, 0));
+    }
+
+    /// A vector missing, doubled, past the end or of another width is a
+    /// failed call — never a fact compared through somebody else's vector.
+    #[test]
+    fn an_embeddings_answer_that_does_not_cover_every_input_once_is_refused() {
+        for body in [
+            json!({"data": [{"index": 0, "embedding": [1.0]}]}),
+            json!({"data": [{"index": 0, "embedding": [1.0]}, {"index": 0, "embedding": [1.0]}]}),
+            json!({"data": [{"index": 0, "embedding": [1.0]}, {"index": 2, "embedding": [1.0]}]}),
+            json!({"data": [{"index": 0, "embedding": [1.0]}, {"index": 1, "embedding": [1.0, 2.0]}]}),
+            json!({"data": [{"index": 0, "embedding": []}, {"index": 1, "embedding": []}]}),
+        ] {
+            assert!(
+                vectors_in_order(embeddings(body.clone()), 2).is_err(),
+                "{body}"
+            );
+        }
     }
 }

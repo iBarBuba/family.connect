@@ -118,6 +118,10 @@ storage_bytes = 10737418240
 ai_tokens_per_month = 2000000
 images_per_month = 30
 transcript_minutes_per_month = 120
+# Facts the family's assistant keeps (docs/protocol.md, "The family's own
+# assistant"). A count, like the disk, not monthly. The tokens spent
+# embedding them count in ai_tokens_per_month above.
+max_facts = 200
 
 [greetings]
 # The assistant's one unprompted message a day (protocol.md, "The daily
@@ -270,6 +274,12 @@ max_family_members = 50
 # the apps' own: this server never decodes an image.
 max_pack_items = 200
 max_pack_item_bytes = 524288
+# The most FACTS one family's assistant keeps, whatever its plan
+# (docs/protocol.md, "The family's own assistant"). Every fact of the family
+# is decrypted and compared on every question that uses them, so this bounds
+# what one question costs the server. A paid family's own limit is lower
+# ([subscriptions] max_facts). Lowering it removes nothing.
+max_assistant_facts = 1000
 # The largest VIDEO MESSAGE — a short square video the apps draw as a circle
 # (docs/protocol.md, "Video messages"). Left UNSET it is 12 MiB, or
 # max_attachment_bytes when that is lower: clamped, never refused, so a
@@ -978,4 +988,25 @@ ring_timeout_secs = 45
 # timeout_secs = 10
 # # The longest query or place name; a longer one is refused, never cut.
 # max_query_chars = 200
+#
+# # The deployment that EMBEDS — turns the facts a family saves for its
+# # assistant, and the questions asked, into vectors to compare
+# # (docs/protocol.md, "The family's own assistant"). Leave it out and a
+# # family can still give its assistant its own instructions; it just cannot
+# # keep facts, and the apps do not offer them.
+# #
+# # What leaves the server: each fact's text once, and the asking member's
+# # own words of each question, while the family's owner has "ai_facts" on —
+# # it is OFF for every family until they turn it on. The facts and their
+# # vectors are stored encrypted, and compared in this server, not in the
+# # database: no extension is needed.
+# #
+# # Any OpenAI-style embeddings deployment, e.g. text-embedding-3-small. No
+# # fallback to [ai] deployment: a chat model cannot embed. endpoint /
+# # api_key / api_version may be given here too; omitted, they come from
+# # [ai]. Changing the deployment later re-embeds each family's facts the
+# # next time they are used.
+# [ai.embeddings]
+# deployment = "YOUR-EMBEDDINGS-DEPLOYMENT"
+# model = "text-embedding-3-small"
 # # ---------------------------------------------------------------------------

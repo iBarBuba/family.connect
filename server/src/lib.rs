@@ -21,6 +21,7 @@ pub mod db;
 pub mod error;
 pub mod events;
 pub mod families;
+pub mod family_assistant;
 pub mod greetings;
 pub mod handlers_ai;
 pub mod handlers_attachment;

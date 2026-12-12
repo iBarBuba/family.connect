@@ -10,10 +10,10 @@ use axum::routing::{delete, get, patch, post, put};
 
 use crate::state::AppState;
 use crate::{
-    handlers_attachment, handlers_auth, handlers_avatar, handlers_board, handlers_call,
-    handlers_chat, handlers_device, handlers_family, handlers_group, handlers_invitation,
-    handlers_pack, handlers_poll, handlers_report, handlers_stats, handlers_subscription,
-    handlers_transcript, ws,
+    family_assistant, handlers_attachment, handlers_auth, handlers_avatar, handlers_board,
+    handlers_call, handlers_chat, handlers_device, handlers_family, handlers_group,
+    handlers_invitation, handlers_pack, handlers_poll, handlers_report, handlers_stats,
+    handlers_subscription, handlers_transcript, ws,
 };
 
 /// The body ceiling of the two App Store routes (docs/protocol.md, "Paid
@@ -374,6 +374,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/families/{family}/pack/{item_id}",
             delete(handlers_pack::remove_pack_item),
+        )
+        // The family's own assistant (protocol.md, "The family's own
+        // assistant"): the facts it keeps. The owner's instructions are a
+        // field of the family itself, set by `PATCH /families/{family}`.
+        .route(
+            "/api/v1/families/{family}/assistant/facts",
+            get(family_assistant::list_facts)
+                .post(family_assistant::add_fact)
+                .delete(family_assistant::remove_all_facts),
+        )
+        .route(
+            "/api/v1/families/{family}/assistant/facts/{fact_id}",
+            delete(family_assistant::remove_fact),
         )
         // Devices
         .route("/api/v1/devices", post(handlers_device::register_device))
