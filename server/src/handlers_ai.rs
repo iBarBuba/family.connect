@@ -3133,9 +3133,9 @@ struct LookupReply<'a> {
 ///   lookup deadline (`[ai] timeout_secs` from the start), is answered
 ///   "limit reached" and never made. Every call id gets its `role: "tool"`
 ///   answer, because the provider refuses a follow-up that leaves one out.
-/// - The whole reply ends at twice `[ai] timeout_secs` from the start: a
-///   call to the text deployment still running then fails the reply, and a
-///   lookup still running is told to the model as cut short.
+/// - The whole reply ends `[ai] max_call_secs` after the lookup deadline
+///   (#164): a call to the text deployment still running then fails the
+///   reply, and a lookup still running is told to the model as cut short.
 /// - Once a result has reached the model, the words streamed as `ai_delta`
 ///   go through the same link filter as the finished row
 ///   ([`lookups::StreamGuard`]).
@@ -3182,14 +3182,15 @@ async fn answer_with_lookups(
     let draw_tool: Vec<Value> = draw.iter().map(|_| ai::draw_picture_tool()).collect();
     // Two deadlines. Lookups stop being offered or made once the reply has
     // run for `[ai] timeout_secs`; the whole reply — every call to the text
-    // deployment and every lookup — ends one more `timeout_secs` after that,
-    // so the answer round after the last lookup always has a full model
-    // timeout and the reply as a whole has a bound (protocol.md, "Looking
-    // things up"). Without the second, every round kept its own 180 s and a
-    // reply could run for several times that.
-    let model_timeout = Duration::from_secs(state.cfg.ai.timeout_secs);
-    let deadline = tokio::time::Instant::now() + model_timeout;
-    let overall = deadline + model_timeout;
+    // deployment and every lookup — ends one `[ai] max_call_secs` after
+    // that, so the answer round after the last lookup has about one whole
+    // call and the reply as a whole has a bound (protocol.md, "Looking
+    // things up"). Without the second, every round kept its own ceiling and
+    // a reply could run for several times that. The second was once one
+    // more `timeout_secs`, and cut a slow answer that was still arriving,
+    // which nothing else does since #164.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(state.cfg.ai.timeout_secs);
+    let overall = deadline + Duration::from_secs(state.cfg.ai.max_call_secs);
     let max_lookups = cfg.lookups_per_reply as usize;
     let rounds = cfg.rounds as usize;
 

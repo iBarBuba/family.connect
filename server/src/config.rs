@@ -549,17 +549,28 @@ pub struct AiConfig {
     #[serde(default = "default_ai_max_tokens")]
     pub max_tokens: u32,
 
-    /// How long ONE call to the provider may take, start to last byte, in
-    /// seconds — a text answer streaming, a picture being drawn, a picture
-    /// being fetched. 180 by default, which is what it was when it was a
-    /// constant: a large model streaming a long answer is slow by nature,
-    /// and cutting it off mid-sentence is worse than waiting. An operator
-    /// whose image deployment is slower than that raises it here; one who
-    /// would rather a stuck call gave up sooner lowers it. At least 10 —
-    /// below that every answer fails and the setting is a way to switch the
-    /// assistant off that does not say so.
+    /// How long the provider may keep ONE call waiting with nothing to
+    /// show, in seconds: before the first byte of its answer, or between
+    /// two pieces of a streamed one (#164). A text answer that keeps
+    /// arriving is never cut by it — it was, when this was the whole call's
+    /// deadline, and a slow model's answer failed while it was still being
+    /// written. A call that answers in one piece (a picture being drawn, a
+    /// transcript, embeddings) sends nothing until it is done, so for it
+    /// this is the whole wait, as it always was. 180 by default. An
+    /// operator whose image deployment is slower than that raises it here;
+    /// one who would rather a stuck call gave up sooner lowers it. At least
+    /// 10 — below that every answer fails and the setting is a way to
+    /// switch the assistant off that does not say so.
     #[serde(default = "default_ai_timeout_secs")]
     pub timeout_secs: u64,
+
+    /// The longest ONE call to the provider may run, start to last byte, in
+    /// seconds, however steadily its answer arrives (#164): the bound
+    /// `timeout_secs` no longer is, so a model that never stops writing
+    /// still ends. 600 by default; never below `timeout_secs`, which would
+    /// make the silence limit a dead letter.
+    #[serde(default = "default_ai_max_call_secs")]
+    pub max_call_secs: u64,
 
     /// How many earlier messages of that member's OWN assistant chat go
     /// with a question. Nothing else is ever included — not the family
@@ -1323,6 +1334,7 @@ impl Default for AiConfig {
             system_prompt: default_ai_system_prompt(),
             max_tokens: default_ai_max_tokens(),
             timeout_secs: default_ai_timeout_secs(),
+            max_call_secs: default_ai_max_call_secs(),
             history_messages: default_ai_history_messages(),
             title: default_ai_title(),
             vision: AiDeployment::default(),
@@ -1387,6 +1399,10 @@ fn default_ai_max_tokens() -> u32 {
 
 fn default_ai_timeout_secs() -> u64 {
     180
+}
+
+fn default_ai_max_call_secs() -> u64 {
+    600
 }
 
 fn default_ai_history_messages() -> i64 {
@@ -2361,6 +2377,7 @@ const AI_KEYS: &[&str] = &[
     "system_prompt",
     "max_tokens",
     "timeout_secs",
+    "max_call_secs",
     "history_messages",
     "title",
     "vision",
@@ -2779,6 +2796,14 @@ impl Config {
             anyhow::bail!(
                 "ai.timeout_secs must be at least 10 — below that every answer fails, \
                  and `[ai] enabled = false` is the honest way to switch the assistant off"
+            );
+        }
+        if self.ai.max_call_secs < self.ai.timeout_secs {
+            anyhow::bail!(
+                "ai.max_call_secs ({}) must be at least ai.timeout_secs ({}): one call's \
+                 ceiling cannot be shorter than the silence it is allowed",
+                self.ai.max_call_secs,
+                self.ai.timeout_secs
             );
         }
         // Refused rather than clamped, either way. Zero would make every
@@ -3356,6 +3381,8 @@ deployment = "draws"
                 "max_tokens" | "history_messages" => "7".to_string(),
                 // Its own floor is 10 (`validate`), so the sweep's 7 would be refused.
                 "timeout_secs" => "60".to_string(),
+                // Never below `timeout_secs` (`validate`).
+                "max_call_secs" => "600".to_string(),
                 _ => format!("\"{key}\""),
             };
             raw.push_str(&format!("{key} = {value}\n"));
@@ -4397,6 +4424,32 @@ height = 1024
         assert_eq!(cfg.ai.timeout_secs, 300);
         let err = Config::from_toml_str("[ai]\ntimeout_secs = 5\n").unwrap_err();
         assert!(format!("{err:#}").contains("ai.timeout_secs"));
+    }
+
+    /// One call's ceiling (#164): 600 by default, settable, and never below
+    /// the silence it allows — refused, not clamped, and the message names
+    /// both keys and both values.
+    #[test]
+    fn one_calls_ceiling_is_configurable_and_never_below_the_silence_limit() {
+        assert_eq!(Config::default().ai.max_call_secs, 600);
+        let cfg = Config::from_toml_str("[ai]\nmax_call_secs = 1200\n").unwrap();
+        assert_eq!(cfg.ai.max_call_secs, 1200);
+        // Equal is allowed: a deployment that answers in one piece anyway.
+        let cfg = Config::from_toml_str("[ai]\ntimeout_secs = 300\nmax_call_secs = 300\n").unwrap();
+        assert_eq!(cfg.ai.max_call_secs, 300);
+        // A raised silence limit with the default ceiling still fits.
+        assert!(Config::from_toml_str("[ai]\ntimeout_secs = 600\n").is_ok());
+        for raw in [
+            "[ai]\nmax_call_secs = 120\n",
+            "[ai]\ntimeout_secs = 900\n",
+            "[ai]\ntimeout_secs = 300\nmax_call_secs = 299\n",
+        ] {
+            let err = format!("{:#}", Config::from_toml_str(raw).expect_err(raw));
+            assert!(
+                err.contains("ai.max_call_secs") && err.contains("ai.timeout_secs"),
+                "{raw:?}: {err}"
+            );
+        }
     }
 
     #[test]
