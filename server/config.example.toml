@@ -1009,4 +1009,19 @@ ring_timeout_secs = 45
 # [ai.embeddings]
 # deployment = "YOUR-EMBEDDINGS-DEPLOYMENT"
 # model = "text-embedding-3-small"
+# # Put in front of every QUESTION, exactly as written, before it is
+# # embedded, and never in front of a fact. Leave it out for OpenAI's
+# # text-embedding-3 models. Some self-hosted models are trained with an
+# # instruction on the question's side and find the right facts more often
+# # with it; Qwen3-Embedding wants this shape (TOML turns \n into a new
+# # line). Changing it re-embeds nothing.
+# # query_prefix = "Instruct: Given a question a family member asks their assistant, retrieve the family's saved facts that help answer it\nQuery:"
+# #
+# # The same model served by vLLM (`vllm serve Qwen/Qwen3-Embedding-0.6B
+# # --runner pooling --api-key …`): the full URL as the endpoint, the served
+# # model's name as the deployment, and the key as a bearer token.
+# # endpoint = "http://YOUR-GPU-HOST:8001/v1/embeddings"
+# # deployment = "Qwen/Qwen3-Embedding-0.6B"
+# # api_key = "YOUR-VLLM-KEY"
+# # auth = "bearer"
 # # ---------------------------------------------------------------------------

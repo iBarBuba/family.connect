@@ -148,7 +148,7 @@ async fn server(addr: SocketAddr) -> TestServer {
 async fn server_tweaked(addr: SocketAddr, extra: impl FnOnce(&mut Config)) -> TestServer {
     spawn_server_with_config(move |cfg| {
         assistant_config(cfg, addr);
-        cfg.ai.embeddings.deployment = EMBEDDINGS_DEPLOYMENT.to_string();
+        cfg.ai.embeddings.deployment.deployment = EMBEDDINGS_DEPLOYMENT.to_string();
         extra(cfg);
     })
     .await
@@ -682,6 +682,58 @@ async fn a_failed_embedding_never_fails_a_save_or_an_answer() {
             "Wifi?".to_string(),
             "The wifi password is summer2026.".to_string()
         ]
+    );
+}
+
+/// `[ai.embeddings] query_prefix` goes in front of every QUESTION and never
+/// in front of a fact: not when one is saved, and not when one waiting for
+/// a vector travels with a question.
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn the_query_prefix_goes_with_each_question_and_never_with_a_fact() {
+    // No word of VOCABULARY in it, so the ranking below is the question's.
+    const PREFIX: &str = "Instruct: Find the family facts that answer the question\nQuery:";
+    let (mock, addr) = spawn_mock().await;
+    let ts = server_tweaked(addr, |cfg| {
+        cfg.ai.embeddings.query_prefix = PREFIX.to_string();
+    })
+    .await;
+    let (owner, member, family_id) = family(&ts).await;
+    patch(&ts, &owner, json!({"ai_facts": true})).await;
+
+    // Saved: embedded as written.
+    added(&ts, &owner, family_id, "The wifi password is summer2026.").await;
+    assert_eq!(
+        mock.embeddings().last().expect("a request"),
+        &vec!["The wifi password is summer2026.".to_string()]
+    );
+
+    // One left waiting, then caught up with a question: only the question
+    // has the prefix.
+    *mock.embeddings_down.lock().expect("mock lock") = true;
+    added(&ts, &owner, family_id, "The dog is called Rex.").await;
+    *mock.embeddings_down.lock().expect("mock lock") = false;
+    let prompt = ask(&ts, &mock, &member, "What is the wifi password?").await;
+    assert_eq!(
+        mock.embeddings().last().expect("a request"),
+        &vec![
+            format!("{PREFIX}What is the wifi password?"),
+            "The dog is called Rex.".to_string()
+        ]
+    );
+    let note = &prompt[prompt.find(FACTS_INTRO).expect("the facts note")..];
+    let first = note.lines().find_map(|line| line.strip_prefix("- "));
+    assert_eq!(first, Some("The wifi password is summer2026."), "{note}");
+    assert!(
+        !prompt.contains("Instruct:"),
+        "the prefix never reaches the chat: {prompt}"
+    );
+
+    // Every fact has a vector now: the next question goes alone, prefixed.
+    ask(&ts, &mock, &member, "And the dog?").await;
+    assert_eq!(
+        mock.embeddings().last().expect("a request"),
+        &vec![format!("{PREFIX}And the dog?")]
     );
 }
 

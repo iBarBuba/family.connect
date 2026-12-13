@@ -979,7 +979,7 @@ async fn a_paid_family_keeps_its_facts_and_adds_none_past_its_allowance() {
         cfg.ai.deployment = "test-deployment".to_string();
         cfg.ai.api_key = "test-key".to_string();
         cfg.ai.processor = "Microsoft — Azure OpenAI".to_string();
-        cfg.ai.embeddings.deployment = "test-embeddings".to_string();
+        cfg.ai.embeddings.deployment.deployment = "test-embeddings".to_string();
     })
     .await;
     let (owner, _, family_id, _) = subscribed_owner(&ts, &chain, "anna").await;
