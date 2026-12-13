@@ -2885,6 +2885,15 @@ without a line of new code.
 A reply that fails midway leaves the row with whatever text arrived and an `ai_error` frame; the
 member sees a partial answer and can ask again, which is better than a bubble that never resolves.
 
+**A slow answer is waited for; a silent provider is not** (*amended 2026-12-13, #164*). One call to
+a provider is given up on when it sends **nothing for `[ai] timeout_secs`** (180 s by default),
+before the first byte of its answer or between two pieces of it, and in any case after **`[ai]
+max_call_secs`** (600 s by default, never below `timeout_secs`), however steadily it arrives. An
+answer that keeps arriving is never cut off by the first. A call that answers in one piece — a
+picture, a transcript, embeddings — sends nothing until it is done, so for it `timeout_secs` is the
+whole wait. *(Until this amendment `timeout_secs` bounded the whole call, and a slow model's answer
+failed while it was still being written: an empty bubble for three minutes, then `ai_error`.)*
+
 **`ai_error` may say WHY, in an optional `reason`** (added 2026-09-30). Two values are defined:
 
 ```json
@@ -5263,13 +5272,14 @@ one:
   timeout_secs`; past that, every further call is answered "out of time" and the model is asked for
   its answer. A failed, refused, timed-out or empty lookup is **told to the model as such**, and the
   model answers without it. The reply does not fail because a lookup did, and nothing waits forever;
-- **the whole reply has a deadline too: twice `[ai] timeout_secs` from its start** (360 s by
-  default), so the answer round after the last lookup always has one full model timeout and no more.
-  Each call to the text deployment otherwise keeps its own `timeout_secs`, and three of them could
-  run for most of ten minutes. A call to the text deployment still running at the deadline is
+- **the whole reply has a deadline too: `[ai] timeout_secs` and then `[ai] max_call_secs` from
+  its start** (780 s by default), so the answer round after the last lookup has about one whole call
+  and no more. Each call to the text deployment otherwise keeps its own `max_call_secs`, and three
+  of them could run for half an hour. A call to the text deployment still running at the deadline is
   abandoned and the reply ends in `ai_error`, as a timed-out reply always has; a lookup still running
   is abandoned and told to the model as cut short (`timeout`). *(Added 2026-10-03, after review: the
-  first version bounded only when lookups were offered.)*
+  first version bounded only when lookups were offered. Until 2026-12-13 (#164) the deadline was
+  twice `timeout_secs`, which cut a slow answer that was still arriving.)*
 - a call naming a lookup tool that request did not declare is answered "no such tool", not
   executed; a malformed one (no query, a blank place, a query over the bound) is answered with what
   was wrong and is not counted as a lookup.
@@ -5501,7 +5511,7 @@ source links out of preview cards is a client change for a later phase (decision
 | Web searches per family per day (UTC) | 100 | `daily_searches_per_family` (at least 1) |
 | One lookup request | 10 s | `timeout_secs` (1–60) |
 | Lookups offered or made | until the reply has run `[ai] timeout_secs` (180 s) | — |
-| A whole lookup reply, every round and lookup | twice `[ai] timeout_secs` (360 s) | — |
+| A whole lookup reply, every round and lookup | `[ai] timeout_secs` + `[ai] max_call_secs` (780 s) | — |
 | A query or a place name | 200 characters | `max_query_chars` (20–500) |
 | Weather answers kept in memory | 30 minutes, by rounded coordinates (fixed) | — |
 
@@ -7635,7 +7645,8 @@ unregistered deletes the row, as an ordinary push would.
 | Lookups the assistant makes for one reply | 3, over at most 2 rounds, then a final answer (`[ai.lookups] lookups_per_reply`, `rounds`) |
 | Web searches per family per UTC day | 100 (`[ai.lookups] daily_searches_per_family`); past it `web_search` is not offered |
 | One lookup request | 10 s (`[ai.lookups] timeout_secs`), never the model's 180 |
-| A whole reply that may look things up | twice `[ai] timeout_secs`, 360 s by default; a call still running then ends the reply in `ai_error` |
+| One call to a provider | nothing sent for `[ai] timeout_secs` (180 s), or `[ai] max_call_secs` (600 s) in all; an answer still arriving is never cut by the first |
+| A whole reply that may look things up | `[ai] timeout_secs` + `[ai] max_call_secs`, 780 s by default; a call still running then ends the reply in `ai_error` |
 | A lookup query or place name | 200 chars (`[ai.lookups] max_query_chars`); over it is refused back to the model, never cut |
 | Source links in a lookup answer's footer | 3 (fixed) |
 | Places in a family's `greeting_places` | 3, each at most 80 chars (fixed) |

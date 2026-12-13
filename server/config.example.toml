@@ -592,12 +592,21 @@ ring_timeout_secs = 45
 # # one long answer cannot run up a bill.
 # max_tokens = 1024
 #
-# # How long, in seconds, one request to the provider may take before it is
-# # given up — a reply, a picture, a rewrite. Raise it if your images
+# # How long, in seconds, the provider may send NOTHING before a call is
+# # given up: before the first word of its answer, or between two words of
+# # it. An answer that keeps arriving is never cut off by this, however slow
+# # the model. A picture arrives in one piece, so for it this is the whole
+# # wait. Raise it if your model is slow to start answering or your images
 # # deployment is slow; lower it if you would rather a stuck call gave up
 # # sooner. At least 10: the server refuses to start below that, because
 # # every answer would fail and the assistant would be off without saying so.
 # timeout_secs = 180
+#
+# # The longest one call may take, in seconds, however steadily its answer
+# # arrives — so a model that never stops writing still ends. Never below
+# # timeout_secs. A reply that looks things up ends timeout_secs plus this
+# # after it started.
+# max_call_secs = 600
 #
 # # How many earlier turns of that member's own thread go with a question.
 # # Larger means better continuity and a bigger request; nothing outside that

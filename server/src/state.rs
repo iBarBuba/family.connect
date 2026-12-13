@@ -70,14 +70,16 @@ impl AppState {
         let registry = Arc::new(Registry::new(cfg.limits.ws_send_queue));
         let calls = Arc::new(CallRegistry::new());
         let storage = Storage::new(cfg.storage.attachments_dir.clone());
-        // A generous timeout: a large model streaming a long answer is slow
-        // by nature, and cutting it off mid-sentence is worse than waiting.
-        // The operator's to change (`[ai] timeout_secs`), because how slow an
-        // image deployment is depends on whose it is.
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(cfg.ai.timeout_secs))
-            .build()
-            .unwrap_or_default();
+        // Timed by SILENCE, not by length (#164): a large model streaming a
+        // long answer is slow by nature, and cutting it off mid-sentence is
+        // worse than waiting — so an answer that keeps arriving runs until
+        // `[ai] max_call_secs`, and only a provider that sends nothing for
+        // `[ai] timeout_secs` is given up on. Both the operator's, because
+        // how slow a deployment is depends on whose it is.
+        let http = crate::ai::provider_client(
+            std::time::Duration::from_secs(cfg.ai.timeout_secs),
+            std::time::Duration::from_secs(cfg.ai.max_call_secs),
+        );
         Self {
             pool,
             registry,
