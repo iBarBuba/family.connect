@@ -4533,6 +4533,11 @@ final class ChatSyncCoordinator {
             // offered at all (protocol.md, "Today's weather, for places the
             // owner chose"). False when the object or the key is absent.
             AppSettings.assistantGreetingWeather = mine.assistant?.greetingWeather ?? false
+            // Whether the owner's instructions and the family's facts are
+            // offered at all (protocol.md, "The family's own assistant").
+            // False when the object or the key is absent.
+            AppSettings.assistantInstructions = mine.assistant?.instructions ?? false
+            AppSettings.assistantFacts = mine.assistant?.facts ?? false
             // The pack's two limits, which double as the capability check:
             // a server that predates the pack sends neither, and nil here
             // is what takes the sticker button and the Family screen's pack

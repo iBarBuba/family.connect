@@ -342,6 +342,28 @@ nonisolated struct FamilyDTO: Codable, Equatable, Sendable {
     /// of strings, rather than failing the whole family — the Family object
     /// rides on `/me`, which the app bootstraps from.
     let greetingPlaces: [String]
+    /// What the OWNER told the family's assistant to be — its tone, what it
+    /// is for here, what it should not do — at most 2,000 characters
+    /// (protocol.md, "The family's own assistant"). Every member reads it,
+    /// because it shapes every answer they get; only the owner sets it.
+    ///
+    /// ALWAYS present on the wire and `""` by default; read as `""` from a
+    /// server that predates the field, and from anything that is not a
+    /// string, rather than failing the whole family.
+    let aiInstructions: String
+    /// Whether the facts the family saved for its assistant are SENT — each
+    /// to the embeddings deployment once, and the few closest to a question
+    /// with that question. An EIGHTH switch, bound to none of the others;
+    /// off keeps the facts and sends none of them.
+    ///
+    /// ALWAYS present on the wire and **false** by default, for every family
+    /// that predates it and for a server that predates the field.
+    let aiFacts: Bool
+    /// Who may ADD a fact: "owner" (the default) or "members". Whoever added
+    /// one may always remove it, and the owner may remove any. Anything but
+    /// "members" reads as "owner" — the narrower of the two, so a value this
+    /// client does not know never offers an Add the server would refuse.
+    let aiFactsEditors: String
     /// "owner" | "member" — the CALLER's role in this family, carried by
     /// each entry of `GET /me`'s `families` (docs/protocol.md, "Several
     /// families", 2026-10-22). Nil on every other read of a family, where
@@ -383,6 +405,9 @@ nonisolated struct FamilyDTO: Codable, Equatable, Sendable {
         case aiTranscripts = "ai_transcripts"
         case aiLookups = "ai_lookups"
         case greetingPlaces = "greeting_places"
+        case aiInstructions = "ai_instructions"
+        case aiFacts = "ai_facts"
+        case aiFactsEditors = "ai_facts_editors"
     }
 
     init(
@@ -434,6 +459,17 @@ nonisolated struct FamilyDTO: Codable, Equatable, Sendable {
         // empty list, and the owner's next added place would replace the
         // ones the server holds.
         greetingPlaces: [String],
+        // And the family's own assistant, undefaulted all three. The
+        // instructions for the places' reason: the field saves the WHOLE
+        // text, so a rebuild that dropped it would show an empty field and
+        // the owner's next edit would replace what the server holds. The
+        // switch for the switches' reason: it decides whether the family's
+        // facts leave the server. And who may add, because a rebuild that
+        // dropped it would take a member's Add away, or show one the server
+        // refuses.
+        aiInstructions: String,
+        aiFacts: Bool,
+        aiFactsEditors: String,
         maxMembers: Int?,
         // And the three paid-family fields, undefaulted for the reason the
         // switches are: a field-by-field rebuild that dropped `deleteAt`
@@ -463,6 +499,9 @@ nonisolated struct FamilyDTO: Codable, Equatable, Sendable {
         self.aiTranscripts = aiTranscripts
         self.aiLookups = aiLookups
         self.greetingPlaces = greetingPlaces
+        self.aiInstructions = aiInstructions
+        self.aiFacts = aiFacts
+        self.aiFactsEditors = aiFactsEditors == "members" ? "members" : "owner"
     }
 
     /// Hand-written for the reason UserDTO's is, and this type had no
@@ -507,6 +546,14 @@ nonisolated struct FamilyDTO: Codable, Equatable, Sendable {
         // field sends no place anywhere. Tolerant of a malformed value for
         // the same reason, so a bad list costs the editor, not the family.
         greetingPlaces = ((try? container.decodeIfPresent([String].self, forKey: .greetingPlaces)) ?? nil) ?? []
+        // The family's own assistant (protocol.md, 2026-12-11), each read
+        // as the protocol's own default when absent: a server that predates
+        // them has no instructions, sends no fact, and lets only the owner
+        // add one. Tolerant of a malformed value, like the places.
+        aiInstructions = ((try? container.decodeIfPresent(String.self, forKey: .aiInstructions)) ?? nil) ?? ""
+        aiFacts = ((try? container.decodeIfPresent(Bool.self, forKey: .aiFacts)) ?? nil) ?? false
+        let editors = (try? container.decodeIfPresent(String.self, forKey: .aiFactsEditors)) ?? nil
+        aiFactsEditors = editors == "members" ? "members" : "owner"
         role = try container.decodeIfPresent(String.self, forKey: .role)
         // Paid families (2026-10-30). All three absent on a server from
         // before them, or with subscriptions off — the old behaviour.
@@ -1770,6 +1817,16 @@ nonisolated struct AssistantDTO: Codable, Equatable, Sendable {
     /// on a server that predates it. It does not depend on the family's
     /// `ai_lookups` switch.
     let greetingWeather: Bool
+    /// This SERVER takes the owner's instructions for the family's
+    /// assistant (protocol.md, "The family's own assistant"). A client
+    /// offers the instructions field only when it is true. Absent — false —
+    /// on a server that predates it.
+    let instructions: Bool
+    /// This SERVER has an embeddings deployment, so a family's saved facts
+    /// can go with its questions. A client offers Add and the owner's
+    /// switch only when it is true. Absent — false — on a server that
+    /// predates it.
+    let facts: Bool
 
     enum CodingKeys: String, CodingKey {
         case userID = "user_id"
@@ -1783,6 +1840,8 @@ nonisolated struct AssistantDTO: Codable, Equatable, Sendable {
         case transcribeMaxBytes = "transcribe_max_bytes"
         case lookups
         case greetingWeather = "greeting_weather"
+        case instructions
+        case facts
     }
 
     init(
@@ -1796,7 +1855,9 @@ nonisolated struct AssistantDTO: Codable, Equatable, Sendable {
         transcribe: Bool = false,
         transcribeMaxBytes: Int64? = nil,
         lookups: [String]? = nil,
-        greetingWeather: Bool = false
+        greetingWeather: Bool = false,
+        instructions: Bool = false,
+        facts: Bool = false
     ) {
         self.userID = userID
         self.displayName = displayName
@@ -1809,6 +1870,8 @@ nonisolated struct AssistantDTO: Codable, Equatable, Sendable {
         self.transcribeMaxBytes = transcribeMaxBytes
         self.lookups = lookups
         self.greetingWeather = greetingWeather
+        self.instructions = instructions
+        self.facts = facts
     }
 
     /// Hand-written for the reason `UserDTO`'s is: a property default is
@@ -1841,6 +1904,11 @@ nonisolated struct AssistantDTO: Codable, Equatable, Sendable {
         // FALSE when absent or malformed: a server that predates the field
         // fetches no weather for a greeting, and the place editor is absent.
         greetingWeather = ((try? container.decodeIfPresent(Bool.self, forKey: .greetingWeather)) ?? nil) ?? false
+        // FALSE when absent or malformed: a server that predates the family's
+        // own assistant takes no instructions and keeps no facts, and the
+        // owner's field and the facts screen are absent.
+        instructions = ((try? container.decodeIfPresent(Bool.self, forKey: .instructions)) ?? nil) ?? false
+        facts = ((try? container.decodeIfPresent(Bool.self, forKey: .facts)) ?? nil) ?? false
     }
 }
 
@@ -2206,6 +2274,36 @@ nonisolated struct PackChangesResponse: Codable, Equatable, Sendable {
 /// `POST /families/mine/pack` — the item, new (201) or already there (200).
 nonisolated struct PackItemResponse: Codable, Equatable, Sendable {
     let item: PackItemDTO
+}
+
+/// One thing the family wants its assistant to know (protocol.md, "The
+/// family's own assistant", 2026-12-11). Every member reads them; whoever
+/// added one, and the owner, may remove it.
+///
+/// No sequence and no frame: a client re-reads the list each time it shows
+/// it, so nothing here is stored.
+nonisolated struct AssistantFactDTO: Codable, Equatable, Identifiable, Sendable {
+    let id: Int64
+    let text: String
+    /// Who added it — possibly somebody who has since left the family, whose
+    /// name the roster no longer has.
+    let addedBy: Int64
+    let createdAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case text
+        case addedBy = "added_by"
+        case createdAt = "created_at"
+    }
+}
+
+nonisolated struct AssistantFactsResponse: Codable, Equatable, Sendable {
+    let facts: [AssistantFactDTO]
+}
+
+nonisolated struct AssistantFactResponse: Codable, Equatable, Sendable {
+    let fact: AssistantFactDTO
 }
 
 nonisolated struct ChatListItemDTO: Codable, Equatable, Sendable {

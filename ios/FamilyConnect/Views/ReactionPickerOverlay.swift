@@ -229,6 +229,10 @@ struct MessageContextMenu: View {
     var canEdit: Bool = false
     /// A photo sent without a caption has nothing to copy.
     var canCopy: Bool = true
+    /// "Add to Family Facts": the message's words, for somebody who may add
+    /// a fact (`FamilyFacts.offersFromMessage`, #166).
+    var canAddFact: Bool = false
+    var onAddFact: () -> Void = {}
     /// Somebody else's acked message, from a real member. Never the
     /// assistant: its reserved account is deliberately absent from the
     /// roster, so reporting or blocking it would name a non-member and the
@@ -265,7 +269,7 @@ struct MessageContextMenu: View {
     /// anything after Share broke it two ways at once, a missing divider
     /// (1pt, invisible) and a stale row count (45pt, not).
     private enum Item: Hashable {
-        case reply, thread, showText, hideText, speed, saveToFiles, fullScreen, edit, copy, share
+        case reply, thread, showText, hideText, speed, saveToFiles, fullScreen, edit, copy, addFact, share
         case safety, back, report, block, unblock
     }
 
@@ -282,7 +286,7 @@ struct MessageContextMenu: View {
         canReply: Bool, canViewThread: Bool, canOpenFullScreen: Bool, canEdit: Bool,
         canCopy: Bool, canReport: Bool, blockState: BlockState?, page: Page,
         isRecording: Bool = false, transcriptRow: TranscriptStore.MenuRow? = nil,
-        offersSpeed: Bool = false
+        offersSpeed: Bool = false, canAddFact: Bool = false
     ) -> [Item] {
         let hasSafety = canReport || blockState != nil
         switch page {
@@ -305,6 +309,7 @@ struct MessageContextMenu: View {
                 if canOpenFullScreen { items.append(.fullScreen) }
                 if canEdit { items.append(.edit) }
                 if canCopy { items.append(.copy) }
+                if canAddFact { items.append(.addFact) }
                 items.append(.share)
             }
             if hasSafety { items.append(.safety) }
@@ -337,7 +342,8 @@ struct MessageContextMenu: View {
     /// Edit can never coexist with Report or Block — and a recording offers
     /// none of Edit, Copy or Share: Reply, View thread, Show text, then
     /// Playback speed (voice) or Open Full Screen (video), Save to Files and
-    /// Safety.
+    /// Safety. A message with words reaches six too: Reply, View thread,
+    /// Edit or Safety, Copy, Add to Family Facts and Share.
     static func size(
         canReply: Bool,
         canViewThread: Bool = false,
@@ -349,14 +355,16 @@ struct MessageContextMenu: View {
         page: Page = .main,
         isRecording: Bool = false,
         transcriptRow: TranscriptStore.MenuRow? = nil,
-        offersSpeed: Bool = false
+        offersSpeed: Bool = false,
+        canAddFact: Bool = false
     ) -> CGSize {
         let n = CGFloat(
             items(
                 canReply: canReply, canViewThread: canViewThread,
                 canOpenFullScreen: canOpenFullScreen, canEdit: canEdit,
                 canCopy: canCopy, canReport: canReport, blockState: blockState, page: page,
-                isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed
+                isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed,
+                canAddFact: canAddFact
             ).count)
         return CGSize(width: menuWidth, height: rowHeight * n + (n - 1))
     }
@@ -366,7 +374,8 @@ struct MessageContextMenu: View {
             canReply: canReply, canViewThread: canViewThread,
             canOpenFullScreen: canOpenFullScreen, canEdit: canEdit,
             canCopy: canCopy, canReport: canReport, blockState: blockState, page: page,
-            isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed)
+            isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed,
+            canAddFact: canAddFact)
         return VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element) { index, item in
                 self.row(for: item)
@@ -425,6 +434,8 @@ struct MessageContextMenu: View {
             row("Edit", systemImage: "pencil", action: onEdit)
         case .copy:
             row("Copy", systemImage: "doc.on.doc", action: onCopy)
+        case .addFact:
+            row("Add to Family Facts", systemImage: "lightbulb", action: onAddFact)
         case .share:
             // Share covers saving too: the sheet's own "Save Image" /
             // "Save Video" put it in the library, and "Save to Files" puts

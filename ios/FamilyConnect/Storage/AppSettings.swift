@@ -136,6 +136,12 @@ nonisolated enum AppSettings {
         /// weather, for places the owner chose"). A missing key reads as
         /// "does not", which hides the owner's place list.
         static let assistantGreetingWeather = "v1.assistant.greetingWeather"
+        /// Whether this SERVER takes the owner's instructions, and whether
+        /// it keeps the family's facts, as `GET /families/mine` last
+        /// reported them (protocol.md, "The family's own assistant"). A
+        /// missing key reads as "does not", which hides both.
+        static let assistantInstructions = "v1.assistant.instructions"
+        static let assistantFacts = "v1.assistant.facts"
         /// Pre-push installs stored a "registered once, token null"
         /// boolean under this key; superseded by the pair above and only
         /// referenced by wipe() so upgraded installs shed it.
@@ -686,6 +692,22 @@ nonisolated enum AppSettings {
         set { defaults.set(newValue, forKey: Key.assistantGreetingWeather) }
     }
 
+    /// `assistant.instructions`: this server takes the owner's instructions
+    /// for the family's assistant. False here means the field is ABSENT —
+    /// words the server would refuse to keep are worse than no field.
+    static var assistantInstructions: Bool {
+        get { defaults.bool(forKey: Key.assistantInstructions) }
+        set { defaults.set(newValue, forKey: Key.assistantInstructions) }
+    }
+
+    /// `assistant.facts`: this server has an embeddings deployment, so a
+    /// family's facts can go with its questions. False takes the facts
+    /// screen, the message menu's Add and the owner's switch away.
+    static var assistantFacts: Bool {
+        get { defaults.bool(forKey: Key.assistantFacts) }
+        set { defaults.set(newValue, forKey: Key.assistantFacts) }
+    }
+
     /// The picture token the server named, or nil when it named none.
     static var assistantDraw: String? {
         get { defaults.string(forKey: Key.assistantDraw) }
@@ -739,6 +761,8 @@ nonisolated enum AppSettings {
         defaults.removeObject(forKey: Key.assistantTranscribeMaxBytes)
         defaults.removeObject(forKey: Key.assistantLookups)
         defaults.removeObject(forKey: Key.assistantGreetingWeather)
+        defaults.removeObject(forKey: Key.assistantInstructions)
+        defaults.removeObject(forKey: Key.assistantFacts)
         // The operator's half of the daily greeting is a fact about THIS
         // server, like the three above; a different server must not inherit it.
         defaults.removeObject(forKey: Key.greetingsEnabled)
