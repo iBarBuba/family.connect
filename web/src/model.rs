@@ -100,6 +100,21 @@ pub struct Family {
     /// chose").
     #[serde(default, deserialize_with = "names_or_none")]
     pub greeting_places: Vec<String>,
+    /// The owner's instructions for the family's own assistant — how it
+    /// should answer here. ALWAYS present, `""` by default; every member
+    /// reads them and only the owner sets them. Absent, or anything that is
+    /// not text, reads as none (docs/protocol.md, "The family's own
+    /// assistant").
+    #[serde(default, deserialize_with = "text_or_empty")]
+    pub ai_instructions: String,
+    /// Whether the family's facts go with its questions. False unless the
+    /// owner turned it on; with it off the facts are kept and none is sent.
+    #[serde(default, deserialize_with = "true_or_false")]
+    pub ai_facts: bool,
+    /// Who may add a fact: `"owner"` (the default) or `"members"`. Anything
+    /// else reads as the owner alone (fc_text::facts::may_add).
+    #[serde(default = "owner_only", deserialize_with = "editors_or_owner")]
+    pub ai_facts_editors: String,
     /// `owner` | `member` — the caller's own role IN THIS family, on each
     /// entry of `GET /me`'s `families` (docs/protocol.md, "Several
     /// families"). Absent from every other read of a family, where a client
@@ -354,6 +369,43 @@ pub struct Assistant {
     /// is offered only when it is true.
     #[serde(default, deserialize_with = "true_or_false")]
     pub greeting_weather: bool,
+    /// Whether this SERVER takes the family's instructions for its
+    /// assistant (docs/protocol.md, "The family's own assistant"). Absent
+    /// from one that predates them, which reads as false.
+    #[serde(default, deserialize_with = "true_or_false")]
+    pub instructions: bool,
+    /// Whether this SERVER keeps facts for the family's assistant. False,
+    /// no facts are offered — though a family may still read and remove
+    /// what it saved while they were.
+    #[serde(default, deserialize_with = "true_or_false")]
+    pub facts: bool,
+}
+
+fn owner_only() -> String {
+    fc_text::facts::OWNER_ONLY.to_string()
+}
+
+/// A text, or empty for anything else — a `null` or a stray shape never
+/// fails the read of the family.
+fn text_or_empty<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_str().map(str::to_owned).unwrap_or_default())
+}
+
+/// `"members"`, or `"owner"` for anything else: a client that cannot read
+/// who may add offers the owner's rule, which adds nobody unasked.
+fn editors_or_owner<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_str() {
+        Some(fc_text::facts::EVERY_MEMBER) => fc_text::facts::EVERY_MEMBER.to_string(),
+        _ => owner_only(),
+    })
 }
 
 /// `true`, or false for anything else — a missing key, a `null` or a
@@ -381,6 +433,18 @@ where
             .collect(),
         _ => Vec::new(),
     })
+}
+
+/// One thing the family saved for its assistant to know (docs/protocol.md,
+/// `AssistantFact`). Who added it is still named after they have left, the
+/// way their old messages are.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Fact {
+    pub id: i64,
+    pub text: String,
+    pub added_by: i64,
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 /// `GET /families/mine`, trimmed to what this client draws.
@@ -1946,6 +2010,61 @@ mod tests {
         ] {
             assert!(!roster(off).assistant.unwrap().greeting_weather, "{off:?}");
         }
+    }
+
+    /// THE FAMILY'S OWN ASSISTANT, read tolerantly (docs/protocol.md, "The
+    /// family's own assistant"): the owner's instructions, the facts switch
+    /// and who may add, and the server's `assistant.instructions` and
+    /// `assistant.facts` — and from a server that predates them, none of it
+    /// offered and never a failed read. Anything but `"members"` is the
+    /// owner alone, which adds nobody unasked.
+    #[wasm_bindgen_test]
+    fn the_familys_own_assistant_is_read_where_it_is_sent_and_off_where_it_is_not() {
+        let family = |extra: &str| -> Family {
+            let json = format!(r#"{{"id": 3, "name": "The Smiths"{extra}}}"#);
+            serde_json::from_str(&json).expect("the family still reads")
+        };
+        let set = family(
+            r#", "ai_instructions": "Answer briefly.", "ai_facts": true, "ai_facts_editors": "members""#,
+        );
+        assert_eq!(set.ai_instructions, "Answer briefly.");
+        assert!(set.ai_facts);
+        assert_eq!(set.ai_facts_editors, "members");
+        for unset in [
+            "",
+            r#", "ai_instructions": null, "ai_facts": null, "ai_facts_editors": null"#,
+            r#", "ai_instructions": 7, "ai_facts": "yes", "ai_facts_editors": "everyone""#,
+            r#", "ai_instructions": "", "ai_facts": false, "ai_facts_editors": "owner""#,
+        ] {
+            let read = family(unset);
+            assert_eq!(read.ai_instructions, "", "{unset:?}");
+            assert!(!read.ai_facts, "{unset:?}");
+            assert_eq!(read.ai_facts_editors, "owner", "{unset:?}");
+        }
+
+        let roster = |assistant: &str| -> Roster {
+            let json = format!(
+                r#"{{"members": [], "assistant": {{"user_id": 1, "display_name": "Assistant"{assistant}}}}}"#
+            );
+            serde_json::from_str(&json).expect("the roster still reads")
+        };
+        let offered = roster(r#", "instructions": true, "facts": true"#)
+            .assistant
+            .unwrap();
+        assert!(offered.instructions && offered.facts);
+        for off in ["", r#", "instructions": null, "facts": "yes""#] {
+            let assistant = roster(off).assistant.unwrap();
+            assert!(!assistant.instructions && !assistant.facts, "{off:?}");
+        }
+
+        let fact: Fact = serde_json::from_str(
+            r#"{"id": 5, "text": "Mia is allergic to peanuts.", "added_by": 9,
+                "created_at": "2026-12-11T09:30:00Z", "embedded": true}"#,
+        )
+        .expect("a fact");
+        assert_eq!(fact.id, 5);
+        assert_eq!(fact.added_by, 9);
+        assert_eq!(fact.created_at.as_deref(), Some("2026-12-11T09:30:00Z"));
     }
 
     /// `password_reset`: true and absent offer the reset — absent is a

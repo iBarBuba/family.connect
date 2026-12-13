@@ -188,6 +188,12 @@ pub struct BubbleProps {
     /// the assistant").
     #[prop_or_default]
     pub on_report_assistant: Callback<i64>,
+    /// "Add to Family Facts", heard with the message's words — set only for
+    /// a member who may add a fact (fc_text::facts::may_add), and offered
+    /// only on words (fc_text::facts::offers_from_message). None here, as
+    /// in a thread, offers nothing.
+    #[prop_or_default]
+    pub on_add_fact: Option<Callback<String>>,
     /// Asked to show the quoted message.
     pub on_jump: Callback<i64>,
     /// "Show text" under a recording — None where nothing is offered.
@@ -696,6 +702,25 @@ pub fn bubble(props: &BubbleProps) -> Html {
                 }
             })
         };
+        let add_fact = props
+            .on_add_fact
+            .clone()
+            .filter(|_| {
+                fc_text::facts::offers_from_message(
+                    &message.body,
+                    recording.is_some(),
+                    message.call.is_some(),
+                    true,
+                )
+            })
+            .map(|on_add_fact| {
+                let body = message.body.clone();
+                let menu_open = menu_open.clone();
+                Callback::from(move |_: MouseEvent| {
+                    menu_open.set(false);
+                    on_add_fact.emit(body.clone());
+                })
+            });
         // The reader's habits join the six (#135, #152): read here, as the
         // menu opens, so the row follows the last reaction counted.
         let extras = crate::session::reaction_extras(me);
@@ -745,6 +770,9 @@ pub fn bubble(props: &BubbleProps) -> Html {
                 }
                 if !message.body.is_empty() {
                     <button role="menuitem" onclick={copy}>{ t("Copy") }</button>
+                }
+                if let Some(add_fact) = add_fact {
+                    <button role="menuitem" onclick={add_fact}>{ t("Add to Family Facts") }</button>
                 }
                 if failed {
                     <button role="menuitem" onclick={act(Action::Retry(client_msg_id.clone()))}>{ t("Try Again") }</button>
@@ -1089,6 +1117,7 @@ mod tests {
             on_edit: Callback::noop(),
             on_report: Callback::noop(),
             on_report_assistant: Callback::noop(),
+            on_add_fact: None,
             on_jump: Callback::noop(),
             transcription: None,
             transcripts: Default::default(),
@@ -1544,6 +1573,79 @@ mod tests {
         );
         handle.destroy();
         root.remove();
+    }
+
+    /// "Add to Family Facts" (#171): a message's words, for a member who
+    /// may add a fact — heard with the words, the menu closed behind it —
+    /// and on nothing else: not without the callback (a member who may not
+    /// add, or a thread), not on a voice note, a call's record or a body of
+    /// nothing but space.
+    #[wasm_bindgen_test]
+    async fn add_to_family_facts_is_offered_on_words_for_somebody_who_may_add() {
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let heard = Rc::new(RefCell::new(Vec::<String>::new()));
+        let adding = |message: Message| {
+            let mut offered = props(message, actions.clone());
+            let heard = heard.clone();
+            offered.on_add_fact = Some(Callback::from(move |body: String| {
+                heard.borrow_mut().push(body)
+            }));
+            offered
+        };
+        const ITEM: &str = "Add to Family Facts";
+
+        let (root, handle) =
+            render(adding(message(101, ANNA, "Mia is allergic to peanuts."))).await;
+        click(&root, ".more");
+        settle().await;
+        assert!(
+            labels(&root, ".menu [role=menuitem]").contains(&ITEM.to_string()),
+            "{:?}",
+            labels(&root, ".menu [role=menuitem]")
+        );
+        click_text(&root, ".menu [role=menuitem]", ITEM);
+        settle().await;
+        assert_eq!(
+            *heard.borrow(),
+            vec!["Mia is allergic to peanuts.".to_string()]
+        );
+        assert!(
+            root.query_selector(".menu").unwrap().is_none(),
+            "the menu closed"
+        );
+        handle.destroy();
+        root.remove();
+
+        let mut voice = message(102, ANNA, "");
+        voice.attachments = Some(vec![recording(34, "audio/mp4")]);
+        let mut call = message(103, ANNA, "Voice call");
+        call.call = Some(Call {
+            outcome: "completed".into(),
+            duration_secs: Some(60),
+            video: false,
+        });
+        for (why, not_offered) in [
+            (
+                "nobody to hear it",
+                props(message(104, ANNA, "words"), actions.clone()),
+            ),
+            ("a voice note", adding(voice)),
+            ("a call's record", adding(call)),
+            ("only space", adding(message(105, ANNA, " \n "))),
+        ] {
+            let (root, handle) = render(not_offered).await;
+            if root.query_selector(".more").unwrap().is_some() {
+                click(&root, ".more");
+                settle().await;
+            }
+            assert!(
+                !labels(&root, ".menu [role=menuitem]").contains(&ITEM.to_string()),
+                "{why}"
+            );
+            handle.destroy();
+            root.remove();
+        }
+        assert_eq!(heard.borrow().len(), 1);
     }
 
     /// A hidden row's menu offers Report and Unblock and NOTHING else —
@@ -2527,6 +2629,7 @@ mod tests {
                 on_edit: self.on_edit.clone(),
                 on_report: self.on_report.clone(),
                 on_report_assistant: self.on_report_assistant.clone(),
+                on_add_fact: self.on_add_fact.clone(),
                 on_jump: self.on_jump.clone(),
                 transcription: self.transcription.clone(),
                 transcripts: self.transcripts.clone(),

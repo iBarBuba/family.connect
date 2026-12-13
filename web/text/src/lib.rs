@@ -112,6 +112,7 @@ pub mod emoji;
 pub mod emoji_search;
 pub mod emoji_typing;
 pub mod excerpt;
+pub mod facts;
 pub mod families;
 pub mod greeting_places;
 pub mod groups;
