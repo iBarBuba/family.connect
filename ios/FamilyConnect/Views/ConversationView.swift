@@ -3659,14 +3659,11 @@ struct ConversationView: View {
                             : nil
                         // "Add to Family Facts" (#166): the message's words,
                         // for somebody who may add a fact in this family.
-                        let canAddFact = FamilyFacts.offersFromMessage(
-                            body: message.body,
-                            isRecording: isRecording,
-                            isCall: message.callSnapshot != nil,
-                            mayAdd: FamilyFacts.mayAdd(
-                                serverFacts: AppSettings.assistantFacts,
-                                isOwner: session.isOwner,
-                                editors: session.family?.aiFactsEditors ?? "owner"))
+                        let canAddFact = FamilyFacts.offers(
+                            snapshot,
+                            serverFacts: AppSettings.assistantFacts,
+                            isOwner: session.isOwner,
+                            editors: session.family?.aiFactsEditors ?? "owner")
                         let menuSize = MessageContextMenu.size(
                             canReply: canReply,
                             canViewThread: canViewThread,

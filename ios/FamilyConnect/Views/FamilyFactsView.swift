@@ -18,7 +18,9 @@
 //  Facts take no frame and no sequence, so nothing here is stored: the list
 //  is read again every time the screen opens, and after every change.
 //
-//  Shared by both platforms. The phone pushes it from the Family screen.
+//  Shared by both platforms. The phone pushes it from the Family screen;
+//  the Mac raises it as a sheet from the Family window, with its Add in
+//  the content and a visible Remove on each row it may remove (#167).
 //
 
 import SwiftData
@@ -27,6 +29,7 @@ import SwiftUI
 struct FamilyFactsView: View {
     @Environment(ChatSyncCoordinator.self) private var coordinator
     @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
 
     @Query private var members: [MemberEntity]
 
@@ -58,6 +61,22 @@ struct FamilyFactsView: View {
 
     var body: some View {
         List {
+            // A Mac sheet's bar holds its closing action and little else, so
+            // the way IN sits in the content there, as the stickers' does; a
+            // phone's navigation bar has the corner for it.
+            #if os(macOS)
+            if mayAdd {
+                HStack {
+                    Spacer()
+                    Button {
+                        startAdding()
+                    } label: {
+                        Label("Add a fact", systemImage: "plus")
+                    }
+                    .disabled(busy)
+                }
+            }
+            #endif
             if let notice {
                 Section {
                     Label(notice, systemImage: "exclamationmark.circle")
@@ -99,11 +118,16 @@ struct FamilyFactsView: View {
         .navigationTitle("Family Facts")
         .inlineNavigationTitle()
         .toolbar {
+            #if os(macOS)
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            #else
             if mayAdd {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
-                        notice = nil
-                        adding = FamilyFactDraft(text: "", wasCut: false)
+                        startAdding()
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -111,6 +135,7 @@ struct FamilyFactsView: View {
                     .accessibilityLabel("Add a fact")
                 }
             }
+            #endif
         }
         .overlay {
             if busy || !loaded { ProgressView() }
@@ -144,6 +169,9 @@ struct FamilyFactsView: View {
         } message: {
             Text("The assistant will no longer know any of them. This can't be undone.")
         }
+        #if os(macOS)
+        .frame(width: 520, height: 520)
+        #endif
     }
 
     // MARK: - Rows
@@ -153,13 +181,32 @@ struct FamilyFactsView: View {
             addedBy: fact.addedBy,
             currentUserID: coordinator.currentUserID,
             isOwner: session.isOwner)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: fact.text)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: byline(fact))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        return HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: fact.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: byline(fact))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            // A visible control on the Mac as well as the context menu: a
+            // swipe needs a trackpad, and a right click is not something a
+            // screen reader's user is told exists (StickerPackView).
+            #if os(macOS)
+            if removable {
+                Spacer(minLength: 0)
+                Button {
+                    askToRemove(fact)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .disabled(busy)
+                .help(Text("Remove"))
+                .accessibilityLabel("Remove")
+            }
+            #endif
         }
         .padding(.vertical, 2)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -222,6 +269,11 @@ struct FamilyFactsView: View {
 
     private static var loadFailure: String {
         String(localized: "Couldn't load the family's facts.")
+    }
+
+    private func startAdding() {
+        notice = nil
+        adding = FamilyFactDraft(text: "", wasCut: false)
     }
 
     private func askToRemove(_ fact: AssistantFactDTO) {
@@ -325,9 +377,18 @@ struct FamilyFactAddSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Something the assistant should know", text: $text, axis: .vertical)
-                        .lineLimit(4...12)
-                        .focused($focused)
+                    // A prompt, with the label hidden: a Mac form would
+                    // otherwise set the title in a column beside the field.
+                    TextField(
+                        text: $text,
+                        prompt: Text("Something the assistant should know"),
+                        axis: .vertical
+                    ) {
+                        Text("Something the assistant should know")
+                    }
+                    .labelsHidden()
+                    .lineLimit(4...12)
+                    .focused($focused)
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         CharacterCounter(text: text, limit: FamilyFacts.maxFactCharacters)
@@ -355,11 +416,13 @@ struct FamilyFactAddSheet: View {
                     }
                 }
             }
+            .formStyle(.grouped)
             .navigationTitle("Add a fact")
             .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") { add() }
