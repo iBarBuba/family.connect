@@ -376,6 +376,10 @@ import me.nettrash.familyconnect.ui.components.EmptyState
 import me.nettrash.familyconnect.ui.components.OfflineBanner
 import me.nettrash.familyconnect.util.TimeFormat
 import me.nettrash.familyconnect.util.GroupRules
+import me.nettrash.familyconnect.util.FamilyFacts
+import me.nettrash.familyconnect.ui.facts.AddFactDialog
+import me.nettrash.familyconnect.ui.facts.FamilyFactsViewModel
+import androidx.compose.material.icons.outlined.Lightbulb
 import kotlin.math.roundToInt
 import androidx.annotation.StringRes
 import androidx.compose.foundation.selection.selectable
@@ -573,6 +577,10 @@ fun ChatScreen(
     val memberYou = stringResource(R.string.s_you)
 
     val blockedUserIds by viewModel.blockedUserIds.collectAsStateWithLifecycle()
+    val mayAddFact by viewModel.mayAddFact.collectAsStateWithLifecycle()
+    // A message's words on their way to the family's facts: the Add dialog
+    // is up while this is set.
+    var addingFact by remember { mutableStateOf<FamilyFacts.Prefill?>(null) }
     val supportContact by viewModel.supportContact.collectAsStateWithLifecycle()
     var fullPickerTarget by remember(recentReactions.scope) { mutableStateOf<ChatListItem.MessageItem?>(null) }
     val listState = rememberLazyListState()
@@ -2058,6 +2066,16 @@ fun ChatScreen(
         )
     }
 
+    addingFact?.let { prefill ->
+        // Asked for here, not above: the facts model exists only once
+        // somebody adds one from this chat.
+        AddFactDialog(
+            viewModel = hiltViewModel<FamilyFactsViewModel>(),
+            prefill = prefill,
+            onDismiss = { addingFact = null },
+        )
+    }
+
     pickerTarget?.let { target ->
         // The popup defers every close until its exit animations settle
         // (see ReactionPickerPopup) — so onPick only applies the toggle
@@ -2163,6 +2181,21 @@ fun ChatScreen(
                         putExtra(Intent.EXTRA_TEXT, body)
                     }
                     context.startActivity(Intent.createChooser(send, null))
+                }
+            },
+            // Words only, for a member who may add: never a recording or a
+            // call's record (docs/protocol.md, "The family's own assistant").
+            onAddFact = target.item.entity.takeIf { entity ->
+                FamilyFacts.offersFromMessage(
+                    body = entity.body,
+                    isRecording = RecordingMenu.kindOf(entity) != null,
+                    isCall = entity.call != null,
+                    mayAdd = mayAddFact,
+                )
+            }?.let { entity ->
+                {
+                    pickerTarget = null
+                    addingFact = FamilyFacts.prefill(entity.body)
                 }
             },
             onReport = {
@@ -2363,6 +2396,8 @@ internal fun ReactionPickerPopup(
     onDismiss: () -> Unit,
     /** The chat's kind, for whether "Show text" may be asked here. */
     chatKind: String? = null,
+    /** "Add to family facts"; null where this message does not offer it. */
+    onAddFact: (() -> Unit)? = null,
 ) {
     // A recording — a voice message or a video message — gets the menu that
     // fits it (#79, the approved design): Show text, Playback speed (voice),
@@ -2590,6 +2625,7 @@ internal fun ReactionPickerPopup(
                     // Any sound — a captioned voice note too — goes to the
                     // system's save screen, never the gallery (onSave).
                     saveLabel = if (target.item.entity.attachment?.isAudio == true) voiceSaveLabel else null,
+                    onAddFact = onAddFact?.let { add -> { exitThen(add) } },
                 )
                 }
             }
@@ -2732,6 +2768,12 @@ internal fun MessageContextMenu(
     onCyclePlaybackSpeed: () -> Unit = {},
     /** What Save is called: "Save to gallery" for a picture, "Save" for a voice message. */
     saveLabel: String? = null,
+    /**
+     * "Add to family facts" (docs/protocol.md, "The family's own
+     * assistant"); null — no row — for a member who may not add, and on a
+     * message without words ([me.nettrash.familyconnect.util.FamilyFacts.offersFromMessage]).
+     */
+    onAddFact: (() -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -2791,6 +2833,15 @@ internal fun MessageContextMenu(
                     label = stringResource(R.string.s_copy),
                     icon = Icons.Outlined.ContentCopy,
                     onClick = onCopy,
+                )
+            }
+            // After Copy, as iOS, the Mac and the web place it: both take
+            // the message's words somewhere else.
+            if (onAddFact != null) {
+                MessageContextMenuItem(
+                    label = stringResource(R.string.s_add_to_family_facts),
+                    icon = Icons.Outlined.Lightbulb,
+                    onClick = onAddFact,
                 )
             }
             if (canSave) {

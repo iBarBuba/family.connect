@@ -77,6 +77,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -111,6 +112,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import me.nettrash.familyconnect.ui.components.readableColumn
 import me.nettrash.familyconnect.R
+import me.nettrash.familyconnect.ui.facts.AssistantInstructionsEditor
+import me.nettrash.familyconnect.ui.facts.FamilyFactsSection
+import me.nettrash.familyconnect.ui.facts.MemberInstructions
+import me.nettrash.familyconnect.util.FamilyFacts
 import me.nettrash.familyconnect.data.db.MemberEntity
 import me.nettrash.familyconnect.data.net.dto.BirthdayDto
 import me.nettrash.familyconnect.data.repo.MessageRepository
@@ -684,6 +689,80 @@ fun FamilyAdminScreen(
                 )
                 SectionDivider()
 
+                // -- The family's own assistant ----------------------------------------
+                // First among the assistant's settings, as on iOS: the
+                // instructions shape every answer, and the facts switch says
+                // what else goes with a question (docs/protocol.md, "The
+                // family's own assistant"). Each HIDDEN on a server that does
+                // not offer it — a field that is kept and never sent would
+                // promise something untrue.
+                if (state.assistantInstructions) {
+                    AssistantInstructionsEditor(
+                        stored = state.aiInstructions,
+                        busy = state.busy,
+                        onSave = viewModel::setAiInstructions,
+                    )
+                    SectionDivider()
+                }
+                if (state.assistantFacts) {
+                    Text(
+                        text = stringResource(R.string.s_facts_for_the_assistant),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.s_use_family_facts)) },
+                        // What leaves, when, and that it is off unless turned
+                        // on — said in full, like the other switches about
+                        // what leaves the server.
+                        supportingContent = { Text(stringResource(R.string.s_use_family_facts_explanation)) },
+                        trailingContent = {
+                            Switch(
+                                checked = state.aiFacts,
+                                onCheckedChange = viewModel::setAiFacts,
+                                enabled = !state.busy,
+                                modifier = Modifier.testTag("facts-switch"),
+                            )
+                        },
+                        modifier = Modifier.clickable(enabled = !state.busy) {
+                            viewModel.setAiFacts(!state.aiFacts)
+                        },
+                    )
+                    Text(
+                        text = stringResource(R.string.s_who_can_add_facts),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp),
+                    )
+                    // Anything but "members" is the owner alone, so a value
+                    // this client does not know selects "Only me".
+                    val everyMember = state.aiFactsEditors == FamilyFacts.EVERY_MEMBER
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                            .testTag("facts-editors"),
+                    ) {
+                        SegmentedButton(
+                            selected = !everyMember,
+                            onClick = { if (everyMember) viewModel.setAiFactsEditors(FamilyFacts.OWNER_ONLY) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            enabled = !state.busy,
+                        ) {
+                            Text(stringResource(R.string.s_only_me))
+                        }
+                        SegmentedButton(
+                            selected = everyMember,
+                            onClick = { if (!everyMember) viewModel.setAiFactsEditors(FamilyFacts.EVERY_MEMBER) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            enabled = !state.busy,
+                        ) {
+                            Text(stringResource(R.string.s_every_member))
+                        }
+                    }
+                    SectionDivider()
+                }
+
                 // -- What a mention of the assistant may see ---------------------------
                 // This is the setting that decides what leaves the
                 // server, so it says so in full rather than behind a
@@ -933,6 +1012,25 @@ fun FamilyAdminScreen(
                         onSave = viewModel::saveGreetingPlaces,
                     )
                 }
+                SectionDivider()
+            }
+
+            // -- What a member sees of the family's own assistant -------------------
+            // The owner's instructions, read-only, because they shape every
+            // answer — the owner edits them above instead. Only where the
+            // server sends them and the owner wrote some.
+            if (!isOwner && state.assistantInstructions && state.aiInstructions.isNotEmpty()) {
+                MemberInstructions(text = state.aiInstructions)
+                SectionDivider()
+            }
+
+            // -- Family facts --------------------------------------------------------
+            // For EVERY member, like the stickers below: anybody reads the
+            // list, the owner — or everyone, when the owner says so — adds,
+            // and whoever added a fact removes it. Only where the server
+            // keeps facts.
+            if (state.assistantFacts) {
+                FamilyFactsSection()
                 SectionDivider()
             }
 
