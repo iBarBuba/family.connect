@@ -892,4 +892,6 @@
     <string name="e_instructions_too_long">Упутства могу да имају највише 2.000 знакова.</string>
     <string name="e_text_control_character">Овај текст садржи знак који не може да се сачува.</string>
     <string name="e_server_refused">Сервер је то одбио.</string>
+    <string name="s_copy_image">Копирај слику</string>
+    <string name="s_full_image_unavailable">Слика у пуној величини није доступна</string>
 </resources>

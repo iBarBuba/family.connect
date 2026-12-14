@@ -899,4 +899,6 @@
     <string name="e_instructions_too_long">Las instrucciones pueden tener como máximo 2000 caracteres.</string>
     <string name="e_text_control_character">Este texto contiene un carácter que no se puede guardar.</string>
     <string name="e_server_refused">El servidor lo rechazó.</string>
+    <string name="s_copy_image">Copiar imagen</string>
+    <string name="s_full_image_unavailable">Imagen a tamaño completo no disponible</string>
 </resources>

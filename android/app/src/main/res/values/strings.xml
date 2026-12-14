@@ -932,4 +932,6 @@
     <string name="e_instructions_too_long">Instructions can be at most 2,000 characters.</string>
     <string name="e_text_control_character">This text has a character in it that can\'t be saved.</string>
     <string name="e_server_refused">The server refused it.</string>
+    <string name="s_copy_image">Copy image</string>
+    <string name="s_full_image_unavailable">Full image unavailable</string>
 </resources>

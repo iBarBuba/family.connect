@@ -839,4 +839,6 @@
     <string name="e_instructions_too_long">指示は2,000文字以内にしてください。</string>
     <string name="e_text_control_character">このテキストには保存できない文字が含まれています。</string>
     <string name="e_server_refused">サーバーに拒否されました。</string>
+    <string name="s_copy_image">画像をコピー</string>
+    <string name="s_full_image_unavailable">フルサイズの画像を利用できません</string>
 </resources>

@@ -839,4 +839,6 @@
     <string name="e_instructions_too_long">说明最多 2,000 个字符。</string>
     <string name="e_text_control_character">此文本包含无法保存的字符。</string>
     <string name="e_server_refused">服务器拒绝了。</string>
+    <string name="s_copy_image">复制图片</string>
+    <string name="s_full_image_unavailable">完整图片不可用</string>
 </resources>

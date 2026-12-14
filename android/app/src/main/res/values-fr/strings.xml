@@ -899,4 +899,6 @@
     <string name="e_instructions_too_long">Les instructions font au plus 2 000 caractères.</string>
     <string name="e_text_control_character">Ce texte contient un caractère qui ne peut pas être enregistré.</string>
     <string name="e_server_refused">Le serveur l’a refusé.</string>
+    <string name="s_copy_image">Copier l’image</string>
+    <string name="s_full_image_unavailable">Image en taille réelle indisponible</string>
 </resources>

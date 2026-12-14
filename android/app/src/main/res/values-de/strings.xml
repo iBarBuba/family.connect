@@ -869,4 +869,6 @@
     <string name="e_instructions_too_long">Anweisungen dürfen höchstens 2.000 Zeichen haben.</string>
     <string name="e_text_control_character">Dieser Text enthält ein Zeichen, das nicht gespeichert werden kann.</string>
     <string name="e_server_refused">Der Server hat es abgelehnt.</string>
+    <string name="s_copy_image">Bild kopieren</string>
+    <string name="s_full_image_unavailable">Bild in voller Auflösung nicht verfügbar</string>
 </resources>

@@ -929,4 +929,6 @@
     <string name="e_instructions_too_long">Инструкции могут содержать не больше 2000 символов.</string>
     <string name="e_text_control_character">В этом тексте есть символ, который нельзя сохранить.</string>
     <string name="e_server_refused">Сервер это отклонил.</string>
+    <string name="s_copy_image">Копировать изображение</string>
+    <string name="s_full_image_unavailable">Изображение в полном размере недоступно</string>
 </resources>
