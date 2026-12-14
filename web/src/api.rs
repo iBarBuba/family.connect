@@ -22,8 +22,8 @@ use wasm_bindgen::JsCast;
 use web_sys::{AbortController, Blob, RequestCache};
 
 use crate::model::{
-    Attachment, Birthday, Chat, ChatListItem, Family, Invitation, JoinRequest, Me, Member, Mention,
-    Message, Note, PackItem, Poll, Reaction, Report, Roster, Stats, User,
+    Attachment, Birthday, Chat, ChatListItem, Fact, Family, Invitation, JoinRequest, Me, Member,
+    Mention, Message, Note, PackItem, Poll, Reaction, Report, Roster, Stats, User,
 };
 use crate::staged::OutgoingItem;
 use crate::store::Outgoing;
@@ -214,6 +214,15 @@ pub struct FamilyPatch {
     /// weather, for places the owner chose").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub greeting_places: Option<Vec<String>>,
+    /// The instructions for the family's own assistant: `Some("")` clears
+    /// them (docs/protocol.md, "The family's own assistant").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_facts: Option<bool>,
+    /// `"owner"` or `"members"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_facts_editors: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -225,6 +234,16 @@ pub struct AuthResponse {
 struct IceResponse {
     #[serde(default)]
     ice_servers: Vec<crate::model::IceServer>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FactsResponse {
+    facts: Vec<Fact>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FactResponse {
+    fact: Fact,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1811,6 +1830,44 @@ pub async fn remove_pack_item(
     item_id: i64,
 ) -> Result<(), ApiError> {
     let url = path(&format!("{}/pack/{item_id}", family_path(family)));
+    empty::<()>(Request::delete(&url), token, None).await
+}
+
+/// `GET /families/{id}/assistant/facts` — every fact, oldest first, for
+/// every member whatever the switches say: a family can always see, and so
+/// remove, what it saved (docs/protocol.md, "The family's own assistant").
+pub async fn facts(token: &str, family: Option<i64>) -> Result<Vec<Fact>, ApiError> {
+    let response: FactsResponse =
+        get(token, &format!("{}/assistant/facts", family_path(family))).await?;
+    Ok(response.facts)
+}
+
+/// `POST /families/{id}/assistant/facts` — the owner, or any member while
+/// `ai_facts_editors` is `"members"`.
+pub async fn add_fact(token: &str, family: Option<i64>, text: &str) -> Result<Fact, ApiError> {
+    let url = path(&format!("{}/assistant/facts", family_path(family)));
+    let response: FactResponse = with_body(
+        Request::post(&url),
+        token,
+        &serde_json::json!({ "text": text }),
+    )
+    .await?;
+    Ok(response.fact)
+}
+
+/// `DELETE /families/{id}/assistant/facts/{id}` — whoever added it, or
+/// the owner.
+pub async fn remove_fact(token: &str, family: Option<i64>, fact_id: i64) -> Result<(), ApiError> {
+    let url = path(&format!(
+        "{}/assistant/facts/{fact_id}",
+        family_path(family)
+    ));
+    empty::<()>(Request::delete(&url), token, None).await
+}
+
+/// `DELETE /families/{id}/assistant/facts` — every fact, the owner's.
+pub async fn remove_all_facts(token: &str, family: Option<i64>) -> Result<(), ApiError> {
+    let url = path(&format!("{}/assistant/facts", family_path(family)));
     empty::<()>(Request::delete(&url), token, None).await
 }
 

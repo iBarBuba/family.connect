@@ -324,6 +324,8 @@ mod tests {
             transcribe_max_bytes: None,
             lookups: Vec::new(),
             greeting_weather: false,
+            instructions: false,
+            facts: false,
         }
     }
 
