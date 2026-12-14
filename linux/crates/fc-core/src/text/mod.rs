@@ -2,7 +2,7 @@
 //!
 //! `fc_text` is a dependency, not a source to copy (`linux/docs/port-plan.md`): where a C# file
 //! has a counterpart there, the client calls `fc_text` and nothing is ported; where a file adds a
-//! little on top, only the addition is here. The 40 files of `Text/`:
+//! little on top, only the addition is here. The 41 files of `Text/`:
 //!
 //! | C# file | Here | `fc_text` |
 //! | --- | --- | --- |
@@ -17,6 +17,7 @@
 //! | `Emoji.cs` | — | `emoji` |
 //! | `EmojiCatalog.cs` | — | `emoji::EMOJI_CATALOG` |
 //! | `Excerpt.cs` | — | `excerpt` |
+//! | `FamilyFacts.cs` | [`family_facts`]: the words — a typed text's problem, the counter, the byline's who, each refusal | `facts` (the rules) |
 //! | `GreetingPlaces.cs` | [`greeting_places`]: `length`, `judge` | `greeting_places::{fold, typed, places}` (`Check` ≈ `places`) |
 //! | `HouseRules.cs` | [`house_rules`]: policies, captions, notes | `account::{cap_state, cap_footer, clamp_cap, seed_cap, LANGUAGES}` |
 //! | `LinkPreview.cs` | [`link_preview`]: all of it | — |
@@ -44,6 +45,7 @@
 
 pub mod calendar;
 pub mod catalogues;
+pub mod family_facts;
 pub mod greeting_places;
 pub mod house_rules;
 pub mod link_preview;

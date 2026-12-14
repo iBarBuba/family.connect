@@ -17,11 +17,12 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use fc_core::protocol::{
-    BirthdayDto, BoardResponse, ChatDto, ChatResponse, FamilyDto, FamilyOnlyResponse,
-    FamilyResponse, InvitationDto, InvitationResponse, InvitationsResponse, InviteCodeResponse,
-    JoinRequestDto, JoinRequestsResponse, LeftAnswer, MeResponse, MemberDto, MemberResponse,
-    NoteDto, NoteResponse, ReportDto, ReportResponse, ReportsResponse, RsvpDto, ServerUrl,
-    TaskItemDto, UserDto, UserResponse,
+    AssistantDto, AssistantFactDto, AssistantFactResponse, AssistantFactsResponse, BirthdayDto,
+    BoardResponse, ChatDto, ChatResponse, FamilyDto, FamilyOnlyResponse, FamilyResponse,
+    InvitationDto, InvitationResponse, InvitationsResponse, InviteCodeResponse, JoinRequestDto,
+    JoinRequestsResponse, LeftAnswer, MeResponse, MemberDto, MemberResponse, NoteDto, NoteResponse,
+    ReportDto, ReportResponse, ReportsResponse, RsvpDto, ServerUrl, TaskItemDto, UserDto,
+    UserResponse,
 };
 use fc_core::rt::Event;
 use fc_core::text::string_catalog::StringCatalog;
@@ -59,6 +60,16 @@ pub struct World {
     pub invitations: Vec<InvitationDto>,
     pub notes: Vec<NoteDto>,
     pub groups: Vec<ChatDto>,
+    /// The assistant every family's document names — none unless a group sets one (`family`'s
+    /// facts phase), so the other groups meet a server without one.
+    pub assistant: Option<AssistantDto>,
+    /// The family's own assistant, by family: the owner's instructions, the facts' switch and who
+    /// may add.
+    pub instructions: HashMap<i64, String>,
+    pub facts_on: HashMap<i64, bool>,
+    pub editors: HashMap<i64, String>,
+    /// (family, fact)
+    pub facts: Vec<(i64, AssistantFactDto)>,
     seq: i64,
     next: i64,
 }
@@ -78,6 +89,11 @@ impl Default for World {
             invitations: Vec::new(),
             notes: Vec::new(),
             groups: Vec::new(),
+            assistant: None,
+            instructions: HashMap::new(),
+            facts_on: HashMap::new(),
+            editors: HashMap::new(),
+            facts: Vec::new(),
             seq: 0,
             next: 50_000,
         }
@@ -158,6 +174,17 @@ fn family_dto(state: &FakeState, world: &World, user: i64, family: i64) -> Optio
             .unwrap_or_else(|| "open".to_string()),
     );
     dto.max_members = world.caps.get(&family).copied();
+    if world.assistant.is_some() {
+        dto.ai_instructions = Some(world.instructions.get(&family).cloned().unwrap_or_default());
+        dto.ai_facts = world.facts_on.get(&family).copied().unwrap_or(false);
+        dto.ai_facts_editors = Some(
+            world
+                .editors
+                .get(&family)
+                .cloned()
+                .unwrap_or_else(|| "owner".to_string()),
+        );
+    }
     if dto.role.as_deref() == Some("owner") {
         dto.invite_code = Some(
             world
@@ -286,9 +313,95 @@ pub fn install(fake: &Rc<FakeServer>) {
                         max_pack_items: state.pack_limits.map(|(items, _)| items),
                         max_pack_item_bytes: state.pack_limits.map(|(_, bytes)| bytes),
                         next_owner_user_id: next_owner,
+                        assistant: world.assistant.clone(),
                         ..FamilyResponse::default()
                     },
                 )
+            }),
+        );
+    }
+    // ---- the family's facts (docs/protocol.md, "The family's own assistant") ------------------------
+    {
+        let world = Rc::clone(&world);
+        fake.route(
+            "GET",
+            "/api/v1/families/*/assistant/facts",
+            Rc::new(move |fake, request| {
+                let Some(family) = path_family(fake, request) else {
+                    return FakeResponse::error(404, "family_not_found");
+                };
+                let facts: Vec<AssistantFactDto> = world
+                    .borrow()
+                    .facts
+                    .iter()
+                    .filter(|(f, _)| *f == family)
+                    .map(|(_, fact)| fact.clone())
+                    .collect();
+                FakeResponse::json(200, &AssistantFactsResponse { facts: Some(facts) })
+            }),
+        );
+    }
+    {
+        let world = Rc::clone(&world);
+        fake.route(
+            "POST",
+            "/api/v1/families/*/assistant/facts",
+            Rc::new(move |fake, request| {
+                let Some(family) = path_family(fake, request) else {
+                    return FakeResponse::error(404, "family_not_found");
+                };
+                let text = request.json()["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                if text.is_empty() || text.chars().count() > 500 {
+                    return FakeResponse::error(400, "validation");
+                }
+                let mut world = world.borrow_mut();
+                let fact = AssistantFactDto {
+                    id: world.next_id(),
+                    text,
+                    added_by: request.user.unwrap_or_default(),
+                    created_at: Some("2026-12-14T08:00:00Z".to_string()),
+                };
+                world.facts.push((family, fact.clone()));
+                FakeResponse::json(201, &AssistantFactResponse { fact })
+            }),
+        );
+    }
+    {
+        let world = Rc::clone(&world);
+        fake.route(
+            "DELETE",
+            "/api/v1/families/*/assistant/facts/*",
+            Rc::new(move |fake, request| {
+                let Some(family) = path_family(fake, request) else {
+                    return FakeResponse::error(404, "family_not_found");
+                };
+                let id = segment_id(request, 6).unwrap_or_default();
+                let mut world = world.borrow_mut();
+                let before = world.facts.len();
+                world
+                    .facts
+                    .retain(|(f, fact)| !(*f == family && fact.id == id));
+                if world.facts.len() == before {
+                    return FakeResponse::error(404, "fact_not_found");
+                }
+                FakeResponse::empty(204)
+            }),
+        );
+    }
+    {
+        let world = Rc::clone(&world);
+        fake.route(
+            "DELETE",
+            "/api/v1/families/*/assistant/facts",
+            Rc::new(move |fake, request| {
+                let Some(family) = path_family(fake, request) else {
+                    return FakeResponse::error(404, "family_not_found");
+                };
+                world.borrow_mut().facts.retain(|(f, _)| *f != family);
+                FakeResponse::empty(204)
             }),
         );
     }
@@ -316,6 +429,17 @@ pub fn install(fake: &Rc<FakeServer>) {
                                 world.caps.insert(family, cap);
                             }
                         }
+                    }
+                    // The family's own assistant: kept as sent, the server's normalisation being
+                    // the client's to have done.
+                    if let Some(text) = body["ai_instructions"].as_str() {
+                        world.instructions.insert(family, text.to_string());
+                    }
+                    if let Some(on) = body["ai_facts"].as_bool() {
+                        world.facts_on.insert(family, on);
+                    }
+                    if let Some(editors) = body["ai_facts_editors"].as_str() {
+                        world.editors.insert(family, editors.to_string());
                     }
                 }
                 let state = fake.state();

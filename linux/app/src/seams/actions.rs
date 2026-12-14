@@ -129,6 +129,7 @@ pub const MESSAGE_PLAYBACK_SPEED: ActionSpec = win("message-playback-speed", Som
 pub const MESSAGE_SAVE: ActionSpec = win("message-save", Some("x"), &[]);
 pub const MESSAGE_OPEN_FULL_SCREEN: ActionSpec = win("message-open-full-screen", Some("x"), &[]);
 pub const MESSAGE_COPY: ActionSpec = win("message-copy", Some("x"), &[]);
+pub const MESSAGE_ADD_TO_FACTS: ActionSpec = win("message-add-to-facts", Some("x"), &[]);
 pub const MESSAGE_VIEW_THREAD: ActionSpec = win("message-view-thread", Some("x"), &[]);
 pub const MESSAGE_EDIT: ActionSpec = win("message-edit", Some("x"), &[]);
 pub const MESSAGE_DELETE: ActionSpec = win("message-delete", Some("x"), &[]);
@@ -167,7 +168,7 @@ pub const WINDOW_ACTIONS: [ActionSpec; 6] = [
 ];
 
 /// The message menu's actions (P1 registers them on every window that shows a conversation).
-pub const MESSAGE_ACTIONS: [ActionSpec; 13] = [
+pub const MESSAGE_ACTIONS: [ActionSpec; 14] = [
     MESSAGE_REPLY,
     MESSAGE_REACT,
     MESSAGE_SHOW_TEXT,
@@ -175,6 +176,7 @@ pub const MESSAGE_ACTIONS: [ActionSpec; 13] = [
     MESSAGE_SAVE,
     MESSAGE_OPEN_FULL_SCREEN,
     MESSAGE_COPY,
+    MESSAGE_ADD_TO_FACTS,
     MESSAGE_VIEW_THREAD,
     MESSAGE_EDIT,
     MESSAGE_DELETE,

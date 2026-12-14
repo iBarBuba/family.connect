@@ -464,6 +464,15 @@ impl MessageActions for ThreadDialog {
             self.dialog.clipboard().set_text(&message.body);
         }
     }
+    fn add_to_facts(&self, message_id: i64) {
+        if let (Some(page), Some(message)) = (self.page.upgrade(), self.message(message_id)) {
+            crate::family::facts::add(
+                &self.dialog,
+                page.connection(),
+                fc_text::facts::prefill(&message.body),
+            );
+        }
+    }
     fn view_thread(&self, _message_id: i64) {}
     fn edit(&self, _message_id: i64) {}
     fn delete(&self, token: i64) {
