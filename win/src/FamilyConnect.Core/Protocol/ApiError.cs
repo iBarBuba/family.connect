@@ -247,6 +247,18 @@ public static class ErrorCodes
     /// </summary>
     public const string AiAllowanceUsed = "ai_allowance_used";
 
+    /// <summary>
+    /// The family's facts (docs/protocol.md, "The family's own assistant", 2026-12-11): adding where the server keeps none
+    /// (403), at its ceiling (409), or past a paid family's allowance (403, nothing removed); and removing one somebody
+    /// else already removed (404), or one the caller neither added nor owns (403).
+    /// </summary>
+    public const string FactsUnavailable = "facts_unavailable";
+
+    public const string FactsFull = "facts_full";
+    public const string FactsAllowanceUsed = "facts_allowance_used";
+    public const string FactNotFound = "fact_not_found";
+    public const string NotFactAuthor = "not_fact_author";
+
     public const string TooManyRequests = "too_many_requests";
     public const string Internal = "internal";
 
@@ -268,7 +280,7 @@ public static class ErrorCodes
         AttachmentExpired, AttachmentAlreadyUsed, StorageFull, PackFull, PackItemTooLarge,
         PackItemNotFound, NotPackItemAuthor, NotGroupAdmin, TooManyGroups, FamilyNotFound, TooManyFamilies,
         AlreadyOwnAFamily, MemberFamiliesDisabled, MemberInOtherFamilies, InvitationNotPending, SubscriptionRequired,
-        SubscriptionInvalid, SubscriptionTaken, SubscriptionsDisabled, StorageAllowanceUsed, AiAllowanceUsed, TooManyRequests,
-        Internal,
+        SubscriptionInvalid, SubscriptionTaken, SubscriptionsDisabled, StorageAllowanceUsed, AiAllowanceUsed, FactsUnavailable, FactsFull,
+        FactsAllowanceUsed, FactNotFound, NotFactAuthor, TooManyRequests, Internal,
     ];
 }

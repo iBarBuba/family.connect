@@ -20,6 +20,9 @@ public enum MessageAction
     Save,
     OpenFullScreen,
     Copy,
+
+    /// <summary>"Add to Family Facts": the message's words, to edit and save as one of the family's facts.</summary>
+    AddToFacts,
     ViewThread,
     Edit,
 }
@@ -81,7 +84,12 @@ public static class MessageMenu
     /// <param name="mayEdit">Whether the reader may edit it (<see cref="ConversationModel.MayEdit"/>).</param>
     /// <param name="inThread">The menu is the thread panel's, where Edit and View thread are not offered.</param>
     /// <param name="offersText">"Show text" can be asked for here — the recording's place for its text is drawn.</param>
-    public static IReadOnlyList<MessageAction> Actions(MessageDto message, bool mayEdit, bool inThread, bool offersText)
+    /// <param name="mayAddFact">
+    /// The reader may add one of the family's facts (<see cref="FamilyFacts.MayAdd"/>): "Add to Family Facts" follows Copy
+    /// on a message with words, where iOS, the Mac, Android and the web put it.
+    /// </param>
+    public static IReadOnlyList<MessageAction> Actions(
+        MessageDto message, bool mayEdit, bool inThread, bool offersText, bool mayAddFact = false)
     {
         var chained = !inThread && (message.ThreadRootId is not null || message.ReplyCount is not null);
         if (Recording(message) is { } kind)
@@ -111,6 +119,11 @@ public static class MessageMenu
         if (message.Body.Length > 0 && message.Call is null)
         {
             ordinary.Add(MessageAction.Copy);
+        }
+        // Never on a recording — that menu returned above — nor on a call's record, whose body is a placeholder.
+        if (FamilyFacts.OffersFromMessage(message.Body, isRecording: false, message.Call is not null, mayAddFact))
+        {
+            ordinary.Add(MessageAction.AddToFacts);
         }
         if (chained)
         {

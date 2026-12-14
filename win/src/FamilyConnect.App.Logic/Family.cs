@@ -117,6 +117,11 @@ public sealed class FamilyModel(ApiClient api, ChatStore chats)
             // A list that REPLACES the stored one when present; what the server keeps of it is read back from its answer
             // (docs/protocol.md, "Today's weather, for places the owner chose").
             GreetingPlaces = patch.GreetingPlaces is { } places ? [.. places] : family.GreetingPlaces,
+            // The family's own assistant (docs/protocol.md, "The family's own assistant"): tied to no other switch, and the
+            // server keeps the instructions normalised — what it answers is read back after the write lands.
+            AiInstructions = patch.AiInstructions ?? family.AiInstructions,
+            AiFacts = patch.AiFacts ?? family.AiFacts,
+            AiFactsEditors = patch.AiFactsEditors ?? family.AiFactsEditors,
         };
     }
 
