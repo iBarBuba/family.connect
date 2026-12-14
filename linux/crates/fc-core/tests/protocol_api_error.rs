@@ -83,7 +83,25 @@ fn the_error_body_decodes_as_the_protocol_writes_it() {
 /// document is a code somebody deletes from a client that is still talking to an old server.
 #[test]
 fn the_canonical_codes_are_all_here_and_all_distinct() {
-    assert_eq!(error_codes::ALL.len(), 85);
+    assert_eq!(error_codes::ALL.len(), 90);
+    // The family's facts' five (docs/protocol.md, "The family's own assistant", 2026-12-11), every
+    // one a refusal, with its status or without it.
+    for (code, wire, status) in [
+        (error_codes::FACTS_UNAVAILABLE, "facts_unavailable", 403),
+        (error_codes::FACTS_FULL, "facts_full", 409),
+        (
+            error_codes::FACTS_ALLOWANCE_USED,
+            "facts_allowance_used",
+            403,
+        ),
+        (error_codes::FACT_NOT_FOUND, "fact_not_found", 404),
+        (error_codes::NOT_FACT_AUTHOR, "not_fact_author", 403),
+    ] {
+        assert_eq!(code, wire);
+        assert!(error_codes::ALL.contains(&code));
+        assert!(!ApiError::new(code, "x", status).transient());
+        assert!(!ApiError::coded(code, "x").transient());
+    }
     // Several families' six (docs/protocol.md, "Several families", 2026-10-22), every one a
     // refusal.
     for (code, wire, status) in [

@@ -177,6 +177,18 @@ impl FamilyModel {
                 .greeting_places
                 .clone()
                 .or_else(|| family.greeting_places.clone()),
+            // The family's own assistant (docs/protocol.md, "The family's own assistant"): the
+            // instructions REPLACE the stored text when present (`""` clears them), and the facts'
+            // switch and who may add are tied to nothing else.
+            ai_instructions: patch
+                .ai_instructions
+                .clone()
+                .or_else(|| family.ai_instructions.clone()),
+            ai_facts: patch.ai_facts.unwrap_or(family.ai_facts),
+            ai_facts_editors: patch
+                .ai_facts_editors
+                .clone()
+                .or_else(|| family.ai_facts_editors.clone()),
             ..family.clone()
         }
     }

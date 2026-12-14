@@ -2482,3 +2482,160 @@ fn the_bytes_reads_are_asked_once_with_the_families_header() {
         assert_eq!(request.header_values("Authorization"), ["Bearer t0ken"]);
     }
 }
+
+/// The family's own assistant arrives with the family (docs/protocol.md, "The family's own
+/// assistant"): the owner's instructions, the facts' switch and who may add, and the server's two
+/// capabilities. An older server says none of it, which reads as nothing offered and nothing on.
+#[test]
+fn the_familys_own_assistant_is_read_with_the_family_and_absent_is_off() {
+    let h = Harness::new();
+    h.http.respond(
+        Method::Get,
+        "/api/v1/families/mine",
+        200,
+        r#"
+        {"family": {"id": 3, "name": "The Smiths", "ai_instructions": "Answer briefly.",
+                    "ai_facts": true, "ai_facts_editors": "members"},
+         "assistant": {"user_id": 1, "display_name": "Assistant", "mention": "@ai",
+                       "instructions": true, "facts": true}}
+        "#,
+    );
+    let answer = h.run(h.api.family(None));
+    let value = answer.value().expect("a family");
+    assert_eq!(
+        value.family.ai_instructions.as_deref(),
+        Some("Answer briefly.")
+    );
+    assert!(value.family.ai_facts);
+    assert_eq!(value.family.ai_facts_editors.as_deref(), Some("members"));
+    let assistant = value.assistant.as_ref().expect("an assistant");
+    assert!(assistant.instructions);
+    assert!(assistant.facts);
+
+    let older = Harness::new();
+    older.http.respond(
+        Method::Get,
+        "/api/v1/families/mine",
+        200,
+        r#"{"family": {"id": 3, "name": "The Smiths"},
+            "assistant": {"user_id": 1, "display_name": "Assistant", "mention": "@ai"}}"#,
+    );
+    let answer = older.run(older.api.family(None));
+    let value = answer.value().expect("a family");
+    assert_eq!(value.family.ai_instructions, None);
+    assert!(!value.family.ai_facts);
+    assert_eq!(value.family.ai_facts_editors, None);
+    let assistant = value.assistant.as_ref().expect("an assistant");
+    assert!(!assistant.instructions);
+    assert!(!assistant.facts);
+}
+
+/// The list is a GET, a fact is POSTed as `{"text"}`, one is removed by its id and all of them by
+/// the list's own path — each under the family shown, else the home family.
+#[test]
+fn the_familys_facts_are_listed_added_and_removed_on_their_own_paths() {
+    const FACTS: &str = "/api/v1/families/mine/assistant/facts";
+    let h = Harness::new();
+    h.http
+        .respond(
+            Method::Get,
+            FACTS,
+            200,
+            r#"{"facts": [{"id": 4, "text": "Mia is allergic to peanuts.", "added_by": 7,
+                           "created_at": "2026-12-11T09:30:00Z"}]}"#,
+        )
+        .respond(
+            Method::Post,
+            FACTS,
+            201,
+            r#"{"fact": {"id": 5, "text": "The gate code is 4711.", "added_by": 7,
+                         "created_at": "2026-12-14T08:00:00Z"}}"#,
+        )
+        .respond(
+            Method::Delete,
+            "/api/v1/families/mine/assistant/facts/4",
+            204,
+            "",
+        )
+        .respond(Method::Delete, FACTS, 204, "");
+
+    let listed = h.run(h.api.assistant_facts());
+    let facts = listed
+        .value()
+        .and_then(|answer| answer.facts.clone())
+        .unwrap_or_default();
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].text, "Mia is allergic to peanuts.");
+    assert_eq!(facts[0].added_by, 7);
+    assert_eq!(facts[0].created_at.as_deref(), Some("2026-12-11T09:30:00Z"));
+    let added = h.run(h.api.add_assistant_fact("The gate code is 4711."));
+    assert_eq!(added.value().expect("a fact").fact.id, 5);
+    assert!(h.run(h.api.remove_assistant_fact(4)).ok());
+    assert!(h.run(h.api.remove_all_assistant_facts()).ok());
+
+    let at = |path: &str| format!("https://chat.example.com{path}");
+    assert_eq!(
+        h.asked(),
+        [
+            (Method::Get, at(FACTS)),
+            (Method::Post, at(FACTS)),
+            (
+                Method::Delete,
+                at("/api/v1/families/mine/assistant/facts/4")
+            ),
+            (Method::Delete, at(FACTS)),
+        ]
+    );
+    assert_eq!(
+        h.bodies(),
+        [
+            None,
+            Some(r#"{"text":"The gate code is 4711."}"#.to_string()),
+            None,
+            None
+        ]
+    );
+
+    // A family switched to is named by its id, as every other family call is.
+    let shown = Harness::new();
+    shown.api.set_family_scope(Some(12));
+    shown.http.respond(
+        Method::Get,
+        "/api/v1/families/12/assistant/facts",
+        200,
+        r#"{"facts": []}"#,
+    );
+    assert!(shown.run(shown.api.assistant_facts()).ok());
+}
+
+/// The owner's instructions are sent whole — `""` clears them — and the facts' switch and who may
+/// add only when they change: absent is "leave it alone", never null.
+#[test]
+fn the_owners_instructions_and_facts_settings_are_sent_only_when_present() {
+    let h = Harness::new();
+    h.http.serve(
+        "/api/v1/families/mine",
+        200,
+        r#"{"family": {"id": 3, "name": "The Smiths"}}"#,
+    );
+    let cleared = FamilyPatch {
+        ai_instructions: Some(String::new()),
+        ..FamilyPatch::default()
+    };
+    assert!(h.run(h.api.patch_family(&cleared)).ok());
+    let facts = FamilyPatch {
+        ai_facts: Some(false),
+        ai_facts_editors: Some("members".to_string()),
+        ..FamilyPatch::default()
+    };
+    assert!(h.run(h.api.patch_family(&facts)).ok());
+    assert!(h.run(h.api.patch_family(&FamilyPatch::default())).ok());
+    assert_eq!(
+        h.bodies(),
+        [
+            Some(r#"{"ai_instructions":""}"#.to_string()),
+            Some(r#"{"ai_facts":false,"ai_facts_editors":"members"}"#.to_string()),
+            Some("{}".to_string()),
+        ]
+    );
+}

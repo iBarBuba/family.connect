@@ -1092,12 +1092,16 @@ impl ConversationPage {
         let assistant_chat = chat
             .as_ref()
             .is_some_and(|chat| chat.kind == chat_kinds::ASSISTANT);
-        let assistant = self
-            .connection
-            .session
-            .state()
-            .assistant
-            .map(|assistant| assistant.user_id);
+        let state = self.connection.session.state();
+        let may_add_fact = fc_text::facts::may_add(
+            state
+                .assistant
+                .as_ref()
+                .is_some_and(|assistant| assistant.facts),
+            state.is_owner(),
+            fc_core::text::family_facts::editors(state.family.as_ref()),
+        );
+        let assistant = state.assistant.map(|assistant| assistant.user_id);
         let bubble = Bubble::new(message.clone(), false, false, message.sender_id == me);
         let reactions: Vec<Reaction> = message
             .reactions
@@ -1123,6 +1127,7 @@ impl ConversationPage {
             may_edit: ConversationModel::may_edit(&bubble),
             in_thread,
             text_item: crate::composer::integration::text_item(message),
+            may_add_fact,
             my_reaction: my_reaction(&reactions, me).map(str::to_string),
             hidden: blocked && !revealed,
             safety,
@@ -1511,6 +1516,16 @@ impl MessageActions for ConversationPage {
     fn copy(&self, message_id: i64) {
         if let Some(message) = self.message(message_id) {
             self.root.clipboard().set_text(&message.body);
+        }
+    }
+
+    fn add_to_facts(&self, message_id: i64) {
+        if let Some(message) = self.message(message_id) {
+            crate::family::facts::add(
+                &self.root,
+                &self.connection,
+                fc_text::facts::prefill(&message.body),
+            );
         }
     }
 

@@ -27,6 +27,8 @@ pub enum MessageAction {
     Save,
     OpenFullScreen,
     Copy,
+    /// "Add to Family Facts": the message's words, to edit and save as one of the family's facts.
+    AddToFacts,
     ViewThread,
     Edit,
 }
@@ -84,12 +86,15 @@ pub fn text_item_for(look: &TranscriptLook) -> TextItem {
 /// The items, in order. `may_edit`: whether the reader may edit it
 /// (`ConversationModel::may_edit`). `in_thread`: the menu is the thread panel's, where Edit and View
 /// thread are not offered. `offers_text`: "Show text" can be asked for here — the recording's place
-/// for its text is drawn.
+/// for its text is drawn. `may_add_fact`: the reader may add one of the family's facts
+/// (`fc_text::facts::may_add`) — "Add to Family Facts" follows Copy on a message with words, where
+/// iOS, the Mac, Android, Windows and the web put it.
 pub fn actions(
     message: &MessageDto,
     may_edit: bool,
     in_thread: bool,
     offers_text: bool,
+    may_add_fact: bool,
 ) -> Vec<MessageAction> {
     let chained = !in_thread && (message.thread_root_id.is_some() || message.reply_count.is_some());
     if let Some(kind) = recording(message) {
@@ -114,6 +119,16 @@ pub fn actions(
     let mut ordinary = vec![MessageAction::Reply, MessageAction::React];
     if !message.body.is_empty() && message.call.is_none() {
         ordinary.push(MessageAction::Copy);
+    }
+    // Never on a recording — that menu returned above — nor on a call's record, whose body is a
+    // placeholder.
+    if fc_text::facts::offers_from_message(
+        &message.body,
+        false,
+        message.call.is_some(),
+        may_add_fact,
+    ) {
+        ordinary.push(MessageAction::AddToFacts);
     }
     if chained {
         ordinary.push(MessageAction::ViewThread);

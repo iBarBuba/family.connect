@@ -37,8 +37,8 @@
 //! pack (`pack`), the assistant's consent and lookups (`assistant_consent`, `lookups`,
 //! `consented_ask`, `backdrop_consent`, `picture_hint`, `greeting_weather`), the composer's helpers
 //! (`composer_mentions`, `attach_menu`), a bubble's body (`bubble_body`), notifications
-//! (`notifications`, `toast_arguments`), the family console (`family_console`), the board's sheet
-//! (`note_draft`, `note_preview`, `photo_pinning`) and paid families — the door, the unpaid banner,
+//! (`notifications`, `toast_arguments`), the family console (`family_console`), the family's facts
+//! (`facts`), the board's sheet (`note_draft`, `note_preview`, `photo_pinning`) and paid families — the door, the unpaid banner,
 //! the allowance and the refusals (`paid_families`).
 //!
 //! The recording package — voice notes, video messages and the composer: the Send slot and its
@@ -95,6 +95,7 @@ pub mod doorway;
 pub mod drawn_copies;
 pub mod emoji_typing;
 pub mod event_text;
+pub mod facts;
 pub mod families;
 pub mod family;
 pub mod family_console;

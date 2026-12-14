@@ -3,7 +3,7 @@
 //! speed, Save…, Open Full Screen — and never Copy, Edit or anything about text it does not have;
 //! every other message's menu is exactly what it was.
 
-use fc_core::protocol::{ApiError, AttachmentDto, MessageDto, error_codes};
+use fc_core::protocol::{ApiError, AttachmentDto, CallRecordDto, MessageDto, error_codes};
 use fc_logic::message_menu::{self, MessageAction, RecordingKind, TextItem};
 use fc_logic::transcripts::{TranscriptLook, TranscriptPhase, transcript_rules};
 
@@ -61,17 +61,23 @@ fn a_voice_message_has_nothing_to_copy_or_edit() {
     assert_eq!(Some(RecordingKind::Voice), message_menu::recording(&note));
     assert_eq!(
         vec![React, Reply, ShowText, PlaybackSpeed, Save],
-        message_menu::actions(&note, true, false, true)
+        message_menu::actions(&note, true, false, true, false)
     );
     assert_eq!(
         vec![React, Reply, PlaybackSpeed, Save],
-        message_menu::actions(&note, false, false, false)
+        message_menu::actions(&note, false, false, false, false)
     );
     // In a chain: the thread straight after Reply — the order iOS, the Mac, Android and the web
     // draw.
     assert_eq!(
         vec![React, Reply, ViewThread, ShowText, PlaybackSpeed, Save],
-        message_menu::actions(&message("", Some(3), vec![voice()]), false, false, true)
+        message_menu::actions(
+            &message("", Some(3), vec![voice()]),
+            false,
+            false,
+            true,
+            false
+        )
     );
 }
 
@@ -81,9 +87,9 @@ fn a_video_message_opens_full_screen_and_has_no_speed() {
     assert_eq!(Some(RecordingKind::Round), message_menu::recording(&round));
     assert_eq!(
         vec![React, Reply, ViewThread, ShowText, Save, OpenFullScreen],
-        message_menu::actions(&round, false, false, true)
+        message_menu::actions(&round, false, false, true, false)
     );
-    assert!(!message_menu::actions(&round, false, true, true).contains(&ViewThread));
+    assert!(!message_menu::actions(&round, false, true, true, false).contains(&ViewThread));
 }
 
 /// Words make it a message with words: a sound with a caption, two sounds, a sound beside a photo —
@@ -118,20 +124,27 @@ fn any_other_message_keeps_its_menu() {
             &message("Listen to this", None, vec![voice()]),
             true,
             false,
-            true
+            true,
+            false
         )
     );
     assert_eq!(
         vec![Reply, React, Copy, ViewThread, Edit],
-        message_menu::actions(&message("hi", Some(3), vec![]), true, false, false)
+        message_menu::actions(&message("hi", Some(3), vec![]), true, false, false, false)
     );
     assert_eq!(
         vec![Reply, React, Copy],
-        message_menu::actions(&message("hi", Some(3), vec![]), true, true, false)
+        message_menu::actions(&message("hi", Some(3), vec![]), true, true, false, false)
     );
     assert_eq!(
         vec![Reply, React],
-        message_menu::actions(&message("", None, vec![photo()]), false, false, false)
+        message_menu::actions(
+            &message("", None, vec![photo()]),
+            false,
+            false,
+            false,
+            false
+        )
     );
 }
 
@@ -186,4 +199,50 @@ fn a_failed_ask_is_offered_again_only_where_the_row_offers_try_again() {
         TextItem::Show,
         message_menu::text_item_for(&TranscriptLook::new(TranscriptPhase::Failed, None, None))
     );
+}
+
+/// "Add to Family Facts" follows Copy on a message with words, for a reader who may add one of the
+/// family's facts — in a thread too, where only Edit and View thread are not offered.
+#[test]
+fn a_message_with_words_offers_its_words_as_a_fact_right_after_copy() {
+    let words = message("Mia is allergic to peanuts.", None, vec![]);
+    assert_eq!(
+        message_menu::actions(&words, true, false, false, true),
+        [Reply, React, Copy, AddToFacts, Edit]
+    );
+    assert_eq!(
+        message_menu::actions(&words, false, true, false, true),
+        [Reply, React, Copy, AddToFacts]
+    );
+    // A reader who may not add is not offered it.
+    assert!(!message_menu::actions(&words, true, false, false, false).contains(&AddToFacts));
+    // Words under a photo are words.
+    let captioned = message("Our gate", None, vec![photo()]);
+    assert!(message_menu::actions(&captioned, false, false, false, true).contains(&AddToFacts));
+}
+
+/// Never where there are no words to keep: a voice or video message, a photo alone, a call's record
+/// (whose body is a placeholder), or a body of white space — which Copy still offers.
+#[test]
+fn nothing_without_words_is_offered_as_a_fact() {
+    let note = message("", None, vec![voice()]);
+    assert!(!message_menu::actions(&note, false, false, true, true).contains(&AddToFacts));
+    let round = message("", None, vec![circle()]);
+    assert!(!message_menu::actions(&round, false, false, true, true).contains(&AddToFacts));
+    let photo_only = message("", None, vec![photo()]);
+    assert!(!message_menu::actions(&photo_only, false, false, false, true).contains(&AddToFacts));
+    let call = MessageDto {
+        call: Some(CallRecordDto {
+            outcome: "missed".to_string(),
+            ..CallRecordDto::default()
+        }),
+        ..message("Voice call", None, vec![])
+    };
+    let items = message_menu::actions(&call, false, false, false, true);
+    assert!(!items.contains(&AddToFacts));
+    assert!(!items.contains(&Copy));
+    let blank = message(" \n ", None, vec![]);
+    let items = message_menu::actions(&blank, false, false, false, true);
+    assert!(items.contains(&Copy));
+    assert!(!items.contains(&AddToFacts));
 }
