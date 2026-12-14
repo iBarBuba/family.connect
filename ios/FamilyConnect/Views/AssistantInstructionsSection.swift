@@ -132,10 +132,16 @@ struct AssistantInstructionsSection: View {
 }
 
 /// What a MEMBER sees of the family's own assistant: the owner's
-/// instructions, read-only, and the way to the family's facts. The owner
-/// sees both in their own settings instead (FamilyAssistantSettings).
+/// instructions, read-only, and — on the phone — the way to the family's
+/// facts. The owner sees both in their own settings instead
+/// (FamilyAssistantSettings). The Mac's Family window has its own facts
+/// section, for everyone, so the link here is the phone's alone.
 struct FamilyAssistantMemberSection: View {
     let family: FamilyDTO
+
+    private var writtenBy: String {
+        String(localized: "Written by the family owner. They go with every question asked in this family.")
+    }
 
     var body: some View {
         if AppSettings.assistantInstructions, !family.aiInstructions.isEmpty {
@@ -143,10 +149,19 @@ struct FamilyAssistantMemberSection: View {
                 Text(verbatim: family.aiInstructions)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                // The Mac explains itself inside the section, the phone in
+                // its footer — FamilyAssistantSettings' two idioms.
+                #if os(macOS)
+                Text(writtenBy)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                #endif
             } header: {
                 Text("Instructions for the assistant")
             } footer: {
-                Text("Written by the family owner. They go with every question asked in this family.")
+                #if os(iOS)
+                Text(writtenBy)
+                #endif
             }
         }
         #if os(iOS)

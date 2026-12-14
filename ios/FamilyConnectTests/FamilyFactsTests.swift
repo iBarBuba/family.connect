@@ -234,6 +234,51 @@ struct FamilyFactsMessageTests {
         #expect(!FamilyFacts.offersFromMessage(body: "Voice call", isRecording: false, isCall: true, mayAdd: true))
     }
 
+    private func snapshot(_ body: String, attachments: [AttachmentDTO] = [], call: CallDTO? = nil) -> MessageSnapshot {
+        var message = MessageSnapshot(
+            localID: "m:1", serverID: 500, chatID: 42, senderID: 9, body: body,
+            createdAt: Date(timeIntervalSince1970: 0), state: .sent,
+            attachment: attachments.first, attachments: attachments)
+        message.call = call
+        return message
+    }
+
+    private func voiceNote() -> AttachmentDTO {
+        AttachmentDTO(
+            id: 77, kind: "audio", mime: "audio/mp4", size: 4096, width: nil, height: nil,
+            durationMS: 4_200, hasPreview: false, name: nil, latitude: nil, longitude: nil,
+            accuracyM: nil, waveform: VoiceWaveformFlowTests.shape)
+    }
+
+    private func photo() -> AttachmentDTO {
+        AttachmentDTO(
+            id: 34, kind: "photo", mime: "image/jpeg", size: 4096, width: 800, height: 600,
+            durationMS: nil, hasPreview: true, name: nil, latitude: nil, longitude: nil,
+            accuracyM: nil)
+    }
+
+    /// The ONE rule both menus call (#167): the phone's floating panel and
+    /// the Mac's native menu cannot disagree on which messages offer it.
+    @Test("both menus read the same rule from a message")
+    func offersFromASnapshot() {
+        func offers(_ message: MessageSnapshot, isOwner: Bool = true, editors: String = "owner", server: Bool = true) -> Bool {
+            FamilyFacts.offers(message, serverFacts: server, isOwner: isOwner, editors: editors)
+        }
+        #expect(offers(snapshot("Mia is allergic to peanuts.")))
+        // A photo's caption is words too.
+        #expect(offers(snapshot("The gate code is on the fridge.", attachments: [photo()])))
+        // A photo with no caption has nothing to keep.
+        #expect(!offers(snapshot("", attachments: [photo()])))
+        // A voice note is a recording, and its body is empty.
+        #expect(!offers(snapshot("", attachments: [voiceNote()])))
+        // A call's record carries the placeholder "Voice call" as its body.
+        #expect(!offers(snapshot("Voice call", call: CallDTO(outcome: "answered", durationSecs: 60))))
+        // Who may add, and whether the server keeps facts at all.
+        #expect(!offers(snapshot("Mia is allergic to peanuts."), isOwner: false))
+        #expect(offers(snapshot("Mia is allergic to peanuts."), isOwner: false, editors: "members"))
+        #expect(!offers(snapshot("Mia is allergic to peanuts."), server: false))
+    }
+
     @Test("a short message goes in whole, trimmed")
     func shortMessage() {
         let prefill = FamilyFacts.prefill(from: "  Gate code is 4512.\r\n")

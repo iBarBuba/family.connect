@@ -161,6 +161,19 @@ nonisolated enum FamilyFacts {
         mayAdd && !isRecording && !isCall && !normalize(body).isEmpty
     }
 
+    /// The same, read from a message as both platforms hold it — ONE call
+    /// for the phone's menu and the Mac's, so the two cannot disagree on
+    /// which messages offer it.
+    static func offers(
+        _ message: MessageSnapshot, serverFacts: Bool, isOwner: Bool, editors: String
+    ) -> Bool {
+        offersFromMessage(
+            body: message.body,
+            isRecording: MessagePresentation.isRecordingMessage(message),
+            isCall: message.call != nil,
+            mayAdd: mayAdd(serverFacts: serverFacts, isOwner: isOwner, editors: editors))
+    }
+
     /// A message's text, ready for the Add field.
     struct Prefill: Equatable, Sendable {
         let text: String
