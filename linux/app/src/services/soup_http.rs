@@ -249,6 +249,43 @@ pub fn classify(error: &glib::Error) -> TransportError {
     TransportError::Other(format!("{} error", error.domain().as_str()))
 }
 
+/// For the tests that use libsoup, before they make any of its objects (issue #178): what libsoup
+/// first asks of GLib, made once, by whichever test comes first while the others wait here — not
+/// inside GLib.
+///
+/// The tests run in parallel from their first instant, and GLib deadlocks when two threads meet
+/// certain things for the first time at once. Two such pairs were caught, each thread waiting for
+/// the other while every later test queued behind them, and the run never ended:
+/// - Types. One test registers `GInetSocketAddress` (for a server's `listen_local`) and must take
+///   GObject's class-initialisation lock to add the interface the type implements; another holds
+///   that lock while `SoupSession`'s class is made, and that asks for `GInetSocketAddress`.
+/// - GIO's defaults. The first connection makes GIO's default proxy resolver under GIO's lock for
+///   its default modules, and libproxy, starting, asks for the default file system (`GVfs`); a test
+///   reading a picture (gdk-pixbuf writes a temporary file) may be making that file system at the
+///   same moment, and it needs the same lock to do it.
+///
+/// So the address types are registered, the file system is made before the proxy resolver, and
+/// libsoup's classes are made, all here. The app meets neither: GTK makes its classes and the file
+/// system (loading its style sheets) on the main thread at start-up, before anything else runs.
+#[cfg(test)]
+pub(crate) fn soup_ready() {
+    static READY: std::sync::Once = std::sync::Once::new();
+    READY.call_once(|| {
+        use glib::prelude::StaticType;
+        // Registering the address registers the abstract `GSocketAddress` above it, which adds the
+        // same interface.
+        assert!(
+            gio::InetSocketAddress::static_type().is_a(gio::SocketAddress::static_type()),
+            "GInetSocketAddress is a GSocketAddress"
+        );
+        drop(gio::Vfs::default());
+        drop(gio::ProxyResolver::default());
+        drop(soup::Session::new());
+        drop(soup::Server::builder().build());
+        drop(soup::Message::new("GET", "http://127.0.0.1/"));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
