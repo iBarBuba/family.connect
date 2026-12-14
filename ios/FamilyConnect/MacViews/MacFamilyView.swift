@@ -57,6 +57,8 @@ struct MacFamilyView: View {
     @State private var editingBirthday: MemberDTO?
     /// The family's sticker pack, on a sheet of its own.
     @State private var showsStickers = false
+    /// The family's facts for its assistant, on a sheet of their own (#167).
+    @State private var showsFacts = false
     /// The owner's invitations into this family, and the picker behind
     /// "Invite…" (docs/protocol.md, "Several families").
     @State private var invitations = OwnerInvitationsModel()
@@ -82,7 +84,15 @@ struct MacFamilyView: View {
                             session.applyFamily(updated)
                         }
                     }
+                } else if let family = session.family {
+                    // A member READS what the owner set for the family's
+                    // own assistant — the phone's section, from the same
+                    // file (docs/protocol.md, "The family's own assistant").
+                    FamilyAssistantMemberSection(family: family)
                 }
+                // Everyone's: every member reads the family's facts, and
+                // whoever added one may take it out.
+                factsSection
                 // Outside the owner's block on purpose: ANYBODY in the
                 // family may add a sticker, and whoever added one may take
                 // it out (docs/protocol.md, "The pack").
@@ -127,6 +137,10 @@ struct MacFamilyView: View {
         // Sized by the view itself — see MacSettingsView's note.
         .sheet(item: $resetting) { member in
             ResetPasswordView(member: member)
+        }
+        .sheet(isPresented: $showsFacts) {
+            // A stack for the title, as the stickers have.
+            NavigationStack { FamilyFactsView() }
         }
         .sheet(isPresented: $showsStickers) {
             // A stack for the title and the toolbar's Add — the pack view
@@ -331,6 +345,9 @@ struct MacFamilyView: View {
             aiTranscripts: updated.aiTranscripts,
             aiLookups: updated.aiLookups,
             greetingPlaces: updated.greetingPlaces,
+            aiInstructions: updated.aiInstructions,
+            aiFacts: updated.aiFacts,
+            aiFactsEditors: updated.aiFactsEditors,
             maxMembers: updated.maxMembers,
             plan: updated.plan,
             memberCeiling: updated.memberCeiling,
@@ -455,6 +472,25 @@ struct MacFamilyView: View {
                         .foregroundStyle(.red)
                 }
                 .disabled(busy)
+            }
+        }
+    }
+
+    /// The family's facts for its assistant (#167), where the server keeps
+    /// them (`assistant.facts`). The owner's switch and who may add are in
+    /// the assistant's settings above; this is the list, for everyone.
+    @ViewBuilder
+    private var factsSection: some View {
+        if AppSettings.assistantFacts {
+            Section("Family Facts") {
+                HStack {
+                    Text("Things the family saved for the assistant to know.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Manage…") { showsFacts = true }
+                }
             }
         }
     }

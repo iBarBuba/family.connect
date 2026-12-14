@@ -393,6 +393,6 @@ public sealed partial class ChatsView
         var picker = new StackPanel { Spacing = 6 };
         picker.Children.Add(new TextBlock { Text = say.Get("Members"), FontWeight = FontWeights.SemiBold });
         picker.Children.Add(new ScrollViewer { Content = boxes, MaxHeight = 280 });
-        return (picker, () => [.. boxes.Children.OfType<CheckBox>().Where(box => box.IsChecked == true && box.Tag is long).Select(box => (long)box.Tag)]);
+        return (picker, () => (long[])[.. boxes.Children.OfType<CheckBox>().Where(box => box.IsChecked == true && box.Tag is long).Select(box => (long)box.Tag)]);
     }
 }

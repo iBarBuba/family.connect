@@ -257,6 +257,30 @@ data class FamilyDto(
      */
     @SerialName("greeting_places") val greetingPlaces: List<String>? = null,
     /**
+     * The owner's own words to the family's assistant — its tone, what it
+     * is for here, what it should not do — sent with every question asked
+     * in this family (docs/protocol.md, "The family's own assistant").
+     * Every member reads them; only the owner writes them.
+     *
+     * ALWAYS present on a current server, `""` by default, and absent on a
+     * server that predates the field: both read as "none".
+     */
+    @SerialName("ai_instructions") val aiInstructions: String = "",
+    /**
+     * Whether the family's facts go to the assistant: the few closest to a
+     * question go with it, and each fact's text goes, once, to the
+     * service that finds them (docs/protocol.md, "The family's own
+     * assistant"). FALSE by default — and off, the facts are kept and
+     * none of them is sent. The owner's switch; bound to no other.
+     */
+    @SerialName("ai_facts") val aiFacts: Boolean = false,
+    /**
+     * Who may add a fact: `"owner"` (the default) or `"members"`. Anything
+     * this client does not know reads as the owner alone — the narrower
+     * answer ([me.nettrash.familyconnect.util.FamilyFacts.mayAdd]).
+     */
+    @SerialName("ai_facts_editors") val aiFactsEditors: String = "owner",
+    /**
      * The caller's role in THIS family, "owner" | "member" — present on the
      * entries of `GET /me`'s `families` (docs/protocol.md, "Several
      * families"), absent from every other read of a Family. Null here means
@@ -1062,6 +1086,9 @@ data class PatchFamilyRequest(
     @SerialName("ai_transcripts") val aiTranscripts: Boolean? = null,
     @SerialName("ai_lookups") val aiLookups: Boolean? = null,
     @SerialName("greeting_places") val greetingPlaces: List<String>? = null,
+    @SerialName("ai_instructions") val aiInstructions: String? = null,
+    @SerialName("ai_facts") val aiFacts: Boolean? = null,
+    @SerialName("ai_facts_editors") val aiFactsEditors: String? = null,
 ) {
     companion object {
         fun joinPolicy(policy: String) = PatchFamilyRequest(joinPolicy = policy)
@@ -1143,8 +1170,48 @@ data class PatchFamilyRequest(
          * the server refuses one.
          */
         fun greetingPlaces(places: List<String>) = PatchFamilyRequest(greetingPlaces = places)
+
+        /**
+         * The owner's instructions for the assistant (docs/protocol.md,
+         * "The family's own assistant"), sent WHOLE: the text replaces the
+         * stored one and `""` CLEARS it — an empty string is not the Kotlin
+         * default (null), so `encodeDefaults=false` still sends it.
+         */
+        fun aiInstructions(text: String) = PatchFamilyRequest(aiInstructions = text)
+
+        /** "Use the family's facts". Bound to no other switch. */
+        fun aiFacts(enabled: Boolean) = PatchFamilyRequest(aiFacts = enabled)
+
+        /** "Who can add facts": `"owner"` or `"members"`. */
+        fun aiFactsEditors(editors: String) = PatchFamilyRequest(aiFactsEditors = editors)
     }
 }
+
+/**
+ * One thing the family saved for its assistant to know (docs/protocol.md,
+ * "The family's own assistant"). Every member reads them. [addedBy] may
+ * name somebody who has since left the family: a fact outlives its author's
+ * membership, and whoever added it — or the owner — may remove it.
+ */
+@Serializable
+data class AssistantFactDto(
+    val id: Long,
+    val text: String,
+    @SerialName("added_by") val addedBy: Long,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+/** `GET …/assistant/facts` → oldest first, never paged. */
+@Serializable
+data class AssistantFactsResponse(val facts: List<AssistantFactDto> = emptyList())
+
+/** `POST …/assistant/facts` → `201 {fact}`. */
+@Serializable
+data class AssistantFactResponse(val fact: AssistantFactDto)
+
+/** `POST …/assistant/facts` — the fact's text, as the server will keep it. */
+@Serializable
+data class AddAssistantFactRequest(val text: String)
 
 /** PUT /me/birthday and PUT /families/members/{id}/birthday — same body. */
 @Serializable
@@ -1914,6 +1981,20 @@ data class AssistantDto(
      * family's `ai_lookups` switch.
      */
     @SerialName("greeting_weather") val greetingWeather: Boolean = false,
+    /**
+     * This server sends the owner's instructions with every question
+     * (docs/protocol.md, "The family's own assistant"). The owner's field,
+     * and a member's read-only view of it, are drawn only when this is
+     * true; false on a server that predates it.
+     */
+    val instructions: Boolean = false,
+    /**
+     * This server keeps facts for the family's assistant: the Family facts
+     * screen, the owner's switch and "Add to family facts" exist only when
+     * this is true. A server can say false and still hold a family's facts
+     * from before — `GET …/assistant/facts` stays open to every member.
+     */
+    val facts: Boolean = false,
 ) {
     companion object {
         /** The protocol's default and maximum for `transcribe_max_bytes`: 25 MiB. */

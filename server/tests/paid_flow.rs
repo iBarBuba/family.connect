@@ -229,7 +229,7 @@ async fn a_new_family_needs_an_active_subscription_and_is_paid() {
     assert_eq!(
         me1["paid_family_limits"],
         json!({"members": 25, "storage_bytes": 10_737_418_240_i64, "ai_tokens": 2_000_000,
-               "images": 30, "transcript_ms": 7_200_000})
+               "images": 30, "transcript_ms": 7_200_000, "facts": 200})
     );
     assert_eq!(me1["subscription"], Value::Null);
     // The token is made once and kept.
@@ -966,6 +966,53 @@ async fn uploads_in_flight_count_against_the_storage_allowance() {
     assert_eq!(upload(vec![4; 100]).await.expect("upload").status(), 201);
 }
 
+/// A paid family keeps the facts it has and adds none past its allowance
+/// (protocol.md, "The family's own assistant"); a free one is not counted.
+/// No provider is reached: `ai_facts` is off, so nothing is embedded.
+#[tokio::test]
+async fn a_paid_family_keeps_its_facts_and_adds_none_past_its_allowance() {
+    let chain = Chain::new();
+    let ts = paid_server_with(&chain, |cfg| {
+        cfg.subscriptions.max_facts = 2;
+        cfg.ai.enabled = true;
+        cfg.ai.endpoint = "https://example.invalid".to_string();
+        cfg.ai.deployment = "test-deployment".to_string();
+        cfg.ai.api_key = "test-key".to_string();
+        cfg.ai.processor = "Microsoft — Azure OpenAI".to_string();
+        cfg.ai.embeddings.deployment.deployment = "test-embeddings".to_string();
+    })
+    .await;
+    let (owner, _, family_id, _) = subscribed_owner(&ts, &chain, "anna").await;
+    let path = format!("/families/{family_id}/assistant/facts");
+    for text in ["One.", "Two."] {
+        let response = ts.post(&owner, &path, json!({"text": text})).await;
+        assert_eq!(response.status(), 201);
+    }
+    assert_error(
+        ts.post(&owner, &path, json!({"text": "Three."})).await,
+        403,
+        "facts_allowance_used",
+    )
+    .await;
+    // Nothing is removed, and the statistics say where it stands.
+    let listed: Value = ts.get(&owner, &path).await.json().await.unwrap();
+    assert_eq!(listed["facts"].as_array().map(Vec::len), Some(2));
+    let stats: Value = ts
+        .get(&owner, &format!("/families/{family_id}/stats"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stats["allowance"]["facts"], json!({"used": 2, "limit": 2}));
+
+    // A free family is not counted.
+    family_connect::admin::set_plan(&ts.state.pool, family_id, "free")
+        .await
+        .unwrap();
+    let response = ts.post(&owner, &path, json!({"text": "Three."})).await;
+    assert_eq!(response.status(), 201);
+}
+
 #[tokio::test]
 async fn statistics_show_a_paid_family_its_allowance() {
     let chain = Chain::new();
@@ -1007,6 +1054,8 @@ async fn statistics_show_a_paid_family_its_allowance() {
         json!({"used": 61000, "limit": 7_200_000})
     );
     assert_eq!(allowance["storage_bytes"]["limit"], 10_737_418_240_i64);
+    // The facts are a count, not a month's use: none kept yet.
+    assert_eq!(allowance["facts"], json!({"used": 0, "limit": 200}));
     let renews = allowance["renews_at"].as_str().unwrap();
     assert!(renews.ends_with("-01T00:00:00Z"), "{renews}");
 

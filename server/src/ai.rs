@@ -70,6 +70,31 @@ use serde_json::{Value, json};
 
 use crate::config::{AiImagesConfig, AuthScheme, ModelRoute, TranscribeContract, TranscribeRoute};
 
+/// The client every call to a provider goes through (#164).
+///
+/// `silence` is how long the provider may send nothing: until the first
+/// byte of its answer, or between two pieces of a streamed one. reqwest's
+/// read timeout is exactly that — a sleep started with the request that
+/// the response's arrival ends, then one restarted by every frame of the
+/// body. `longest` is the whole call, start to last byte, however steadily
+/// it arrives.
+///
+/// The silence limit used to be the whole call's deadline, and a slow
+/// model's answer was cut off while it was still being written: what the
+/// member saw was an empty bubble for three minutes and then "couldn't
+/// answer". A call that answers in one piece sends nothing until it is
+/// done, so for it nothing changed.
+pub fn provider_client(
+    silence: std::time::Duration,
+    longest: std::time::Duration,
+) -> reqwest::Client {
+    reqwest::Client::builder()
+        .read_timeout(silence)
+        .timeout(longest)
+        .build()
+        .unwrap_or_default()
+}
+
 /// Put the key on the request, in the header this route's provider reads.
 ///
 /// Two schemes because two Azure surfaces disagree: classic Azure OpenAI
@@ -1607,6 +1632,103 @@ pub async fn rephrase_description(
     Ok((rewrite, streamed.usage))
 }
 
+/// Vectors for `inputs`, one each and in the same order, from the embeddings
+/// deployment (protocol.md, "The family's own assistant").
+///
+/// One request for the lot: the question and any facts that still need a
+/// vector travel together, so a question costs one round trip whatever it
+/// had to catch up on. The provider may answer `data` in any order, so each
+/// vector is placed by its `index` and a missing or doubled one fails the
+/// call rather than pairing a fact with another fact's vector.
+///
+/// Nothing of the inputs is logged, here or in the error: they are facts a
+/// family wrote and a member's question.
+pub async fn embed(
+    client: &reqwest::Client,
+    route: &ModelRoute,
+    inputs: &[String],
+) -> Result<(Vec<Vec<f32>>, Usage)> {
+    if inputs.is_empty() {
+        return Ok((Vec::new(), Usage::default()));
+    }
+    let mut body = json!({ "input": inputs });
+    if !route.model.is_empty() {
+        body["model"] = json!(route.model);
+    }
+    let response = with_key(client.post(&route.url), route)
+        .json(&body)
+        .send()
+        .await
+        .context("asking for embeddings")?;
+    let status = response.status();
+    if !status.is_success() {
+        let detail = response.text().await.unwrap_or_default();
+        return Err(provider_error(
+            status,
+            format!(
+                "embeddings returned {status} for {}: {}",
+                route.url,
+                loggable_detail(&detail)
+            ),
+            &detail,
+        ));
+    }
+    let payload: EmbeddingsResponse = response.json().await.context("reading the embeddings")?;
+    vectors_in_order(payload, inputs.len())
+}
+
+#[derive(Deserialize)]
+struct EmbeddingsResponse {
+    #[serde(default)]
+    data: Vec<EmbeddingItem>,
+    #[serde(default)]
+    usage: EmbeddingsUsage,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingItem {
+    index: usize,
+    embedding: Vec<f32>,
+}
+
+/// An embeddings response counts only what went IN; there is no completion.
+#[derive(Default, Deserialize)]
+struct EmbeddingsUsage {
+    #[serde(default)]
+    prompt_tokens: i32,
+}
+
+/// `data` by `index`, all of `0..expected` exactly once, every vector the
+/// same non-zero length.
+fn vectors_in_order(
+    payload: EmbeddingsResponse,
+    expected: usize,
+) -> Result<(Vec<Vec<f32>>, Usage)> {
+    let mut slots: Vec<Option<Vec<f32>>> = vec![None; expected];
+    for item in payload.data {
+        let Some(slot) = slots.get_mut(item.index) else {
+            bail!("embeddings answered an index past the {expected} inputs sent");
+        };
+        if slot.is_some() {
+            bail!("embeddings answered one index twice");
+        }
+        *slot = Some(item.embedding);
+    }
+    let vectors: Vec<Vec<f32>> = slots
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or_else(|| anyhow::anyhow!("embeddings left an input without a vector"))?;
+    let width = vectors.first().map_or(0, Vec::len);
+    if width == 0 || vectors.iter().any(|vector| vector.len() != width) {
+        bail!("embeddings answered vectors of no or differing lengths");
+    }
+    let usage = Usage {
+        prompt_tokens: payload.usage.prompt_tokens.max(0),
+        completion_tokens: 0,
+    };
+    Ok((vectors, usage))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2753,35 +2875,14 @@ mod tests {
         answer: impl Into<String>,
     ) -> (String, tokio::task::JoinHandle<Vec<u8>>) {
         let answer: String = answer.into();
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::io::AsyncWriteExt;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("binding a capture port");
         let base = format!("http://{}", listener.local_addr().expect("addr"));
         let task = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.expect("one request");
-            let mut raw: Vec<u8> = Vec::new();
-            let mut buf = [0u8; 8192];
-            loop {
-                let n = socket.read(&mut buf).await.expect("reading the request");
-                assert!(n > 0, "the request ended early");
-                raw.extend_from_slice(&buf[..n]);
-                let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
-                    continue;
-                };
-                let head = String::from_utf8_lossy(&raw[..end]).to_ascii_lowercase();
-                let length = head
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length:"))
-                    .map(|value| value.trim().parse::<usize>().expect("a length"));
-                let done = match length {
-                    Some(length) => raw.len() >= end + 4 + length,
-                    None => raw.ends_with(b"0\r\n\r\n"),
-                };
-                if done {
-                    break;
-                }
-            }
+            let raw = read_request(&mut socket).await;
             let reply = format!(
                 "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
                  connection: close\r\n\r\n{answer}",
@@ -2791,6 +2892,35 @@ mod tests {
             raw
         });
         (base, task)
+    }
+
+    /// Read ONE whole request off `socket` — the head, and the body its
+    /// `content-length` or chunked ending says is all of it — and hand back
+    /// its raw bytes.
+    async fn read_request(socket: &mut tokio::net::TcpStream) -> Vec<u8> {
+        use tokio::io::AsyncReadExt;
+        let mut raw: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = socket.read(&mut buf).await.expect("reading the request");
+            assert!(n > 0, "the request ended early");
+            raw.extend_from_slice(&buf[..n]);
+            let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+                continue;
+            };
+            let head = String::from_utf8_lossy(&raw[..end]).to_ascii_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .map(|value| value.trim().parse::<usize>().expect("a length"));
+            let done = match length {
+                Some(length) => raw.len() >= end + 4 + length,
+                None => raw.ends_with(b"0\r\n\r\n"),
+            };
+            if done {
+                return raw;
+            }
+        }
     }
 
     /// The raw request with the two things that differ per run — the
@@ -3327,5 +3457,257 @@ mod tests {
             json!({"role": "tool", "tool_call_id": "call_b", "content": "b"})
         );
         assert!(body.get("tools").is_none());
+    }
+    fn embeddings(body: Value) -> EmbeddingsResponse {
+        serde_json::from_value(body).expect("an embeddings body")
+    }
+
+    /// The provider may answer out of order; each vector goes back to the
+    /// input it was made from, and the usage is the input tokens alone.
+    #[test]
+    fn embeddings_are_placed_by_index_not_by_position() {
+        let (vectors, usage) = vectors_in_order(
+            embeddings(json!({
+                "data": [
+                    {"index": 1, "embedding": [0.0, 1.0]},
+                    {"index": 0, "embedding": [1.0, 0.0]},
+                ],
+                "usage": {"prompt_tokens": 7, "total_tokens": 7},
+            })),
+            2,
+        )
+        .expect("two vectors for two inputs");
+        assert_eq!(vectors, vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
+        assert_eq!((usage.prompt_tokens, usage.completion_tokens), (7, 0));
+    }
+
+    /// A vector missing, doubled, past the end or of another width is a
+    /// failed call — never a fact compared through somebody else's vector.
+    #[test]
+    fn an_embeddings_answer_that_does_not_cover_every_input_once_is_refused() {
+        for body in [
+            json!({"data": [{"index": 0, "embedding": [1.0]}]}),
+            json!({"data": [{"index": 0, "embedding": [1.0]}, {"index": 0, "embedding": [1.0]}]}),
+            json!({"data": [{"index": 0, "embedding": [1.0]}, {"index": 2, "embedding": [1.0]}]}),
+            json!({"data": [{"index": 0, "embedding": [1.0]}, {"index": 1, "embedding": [1.0, 2.0]}]}),
+            json!({"data": [{"index": 0, "embedding": []}, {"index": 1, "embedding": []}]}),
+        ] {
+            assert!(
+                vectors_in_order(embeddings(body.clone()), 2).is_err(),
+                "{body}"
+            );
+        }
+    }
+
+    // --- how long one call may take (#164) ---------------------------------
+
+    /// What the stub provider does once it has read the whole request, one
+    /// step at a time.
+    enum Step {
+        /// Send nothing for this long.
+        Wait(std::time::Duration),
+        /// The response head: 200, an event stream, ended by closing.
+        Head,
+        /// One streamed piece of the answer.
+        Word(&'static str),
+        /// The stream's end.
+        Done,
+        /// A piece every so often, for as long as the client listens.
+        Forever(std::time::Duration),
+    }
+
+    /// A provider on a local port that answers ONE request by `steps`.
+    async fn provider_doing(steps: Vec<Step>) -> String {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("binding a stub port");
+        let base = format!("http://{}", listener.local_addr().expect("addr"));
+        let word = |text: &str| {
+            format!(
+                "data: {}\n\n",
+                json!({"choices": [{"delta": {"content": text}}]})
+            )
+        };
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("one request");
+            read_request(&mut socket).await;
+            for step in steps {
+                let bytes = match step {
+                    Step::Wait(pause) => {
+                        tokio::time::sleep(pause).await;
+                        continue;
+                    }
+                    Step::Head => "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                                   connection: close\r\n\r\n"
+                        .to_string(),
+                    Step::Word(text) => word(text),
+                    Step::Done => "data: [DONE]\n\n".to_string(),
+                    Step::Forever(gap) => loop {
+                        tokio::time::sleep(gap).await;
+                        if socket.write_all(word("and ").as_bytes()).await.is_err() {
+                            return;
+                        }
+                    },
+                };
+                if socket.write_all(bytes.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+        });
+        base
+    }
+
+    /// Ask the stub through the client the server itself builds, as every
+    /// reply does: the outcome, every delta handed on, and how long it took.
+    async fn ask(
+        base: &str,
+        silence: std::time::Duration,
+        longest: std::time::Duration,
+    ) -> (Result<Streamed>, Vec<String>, std::time::Duration) {
+        let route = ModelRoute {
+            url: format!("{base}/v1/chat/completions"),
+            api_key: "the-key".to_string(),
+            auth: AuthScheme::Bearer,
+            model: "m".to_string(),
+            max_tokens: 16,
+        };
+        let client = provider_client(silence, longest);
+        let mut deltas: Vec<String> = Vec::new();
+        let started = std::time::Instant::now();
+        let outcome = stream_reply(&client, &route, "", &[], &[], |delta| {
+            deltas.push(delta.to_string());
+        })
+        .await;
+        (outcome, deltas, started.elapsed())
+    }
+
+    /// Whether the call failed by running out of time, not by anything else.
+    fn timed_out(error: &anyhow::Error) -> bool {
+        error.chain().any(|cause| {
+            cause
+                .downcast_ref::<reqwest::Error>()
+                .is_some_and(reqwest::Error::is_timeout)
+        })
+    }
+
+    /// The bug (#164): the silence limit was the whole call's deadline, and
+    /// an answer still arriving when it passed was cut off. This one takes
+    /// over three times the limit, a piece every quarter of it, and arrives
+    /// whole.
+    #[tokio::test]
+    async fn an_answer_that_keeps_arriving_is_never_cut_by_the_silence_limit() {
+        let silence = std::time::Duration::from_secs(1);
+        let gap = silence / 4;
+        let words = [
+            "one ", "two ", "three ", "four ", "five ", "six ", "seven ", "eight ", "nine ",
+            "ten ", "eleven ", "twelve.",
+        ];
+        let mut steps = vec![Step::Wait(gap), Step::Head];
+        for word in words {
+            steps.push(Step::Wait(gap));
+            steps.push(Step::Word(word));
+        }
+        steps.push(Step::Done);
+        let base = provider_doing(steps).await;
+
+        let (outcome, deltas, took) = ask(&base, silence, std::time::Duration::from_secs(30)).await;
+        let streamed = outcome.expect("an answer that keeps arriving is not cut off");
+        assert_eq!(streamed.text, words.concat());
+        assert_eq!(deltas, words);
+        assert!(
+            took > 3 * silence,
+            "the call outlived the old deadline, or this proves nothing: {took:?}"
+        );
+    }
+
+    /// Silence is still given up on: a provider that stops partway through
+    /// for longer than the limit fails the call, and what it sent before
+    /// has already been handed on.
+    #[tokio::test]
+    async fn a_provider_that_goes_quiet_partway_through_is_given_up_on() {
+        let pause = std::time::Duration::from_secs(5);
+        let base = provider_doing(vec![
+            Step::Head,
+            Step::Word("one "),
+            Step::Wait(pause),
+            Step::Word("two "),
+            Step::Done,
+        ])
+        .await;
+
+        let (outcome, deltas, took) = ask(
+            &base,
+            std::time::Duration::from_millis(500),
+            std::time::Duration::from_secs(30),
+        )
+        .await;
+        let error = outcome.expect_err("five quiet seconds against half a second");
+        assert!(
+            format!("{error:#}").contains("reading the assistant's stream"),
+            "{error:#}"
+        );
+        assert!(timed_out(&error), "{error:#}");
+        assert_eq!(deltas, ["one "]);
+        assert!(took < pause, "it did not wait the provider out: {took:?}");
+    }
+
+    /// And before the first byte: a provider that never starts answering is
+    /// given up on after the silence limit, not after the whole call's.
+    #[tokio::test]
+    async fn a_provider_that_never_starts_answering_is_given_up_on() {
+        let pause = std::time::Duration::from_secs(5);
+        let base = provider_doing(vec![Step::Wait(pause), Step::Head, Step::Done]).await;
+
+        let (outcome, deltas, took) = ask(
+            &base,
+            std::time::Duration::from_millis(500),
+            std::time::Duration::from_secs(30),
+        )
+        .await;
+        let error = outcome.expect_err("five quiet seconds against half a second");
+        assert!(
+            format!("{error:#}").contains("calling the assistant"),
+            "{error:#}"
+        );
+        assert!(timed_out(&error), "{error:#}");
+        assert!(deltas.is_empty(), "{deltas:?}");
+        assert!(took < pause, "it did not wait the provider out: {took:?}");
+    }
+
+    /// The ceiling: an answer that never ends, however steadily it arrives,
+    /// stops at the whole call's limit.
+    #[tokio::test]
+    async fn an_answer_that_never_ends_stops_at_the_ceiling() {
+        let longest = std::time::Duration::from_secs(2);
+        let base = provider_doing(vec![
+            Step::Head,
+            Step::Forever(std::time::Duration::from_millis(100)),
+        ])
+        .await;
+
+        // Bounded here too: without a ceiling this call would never return,
+        // and a test that hangs says less than one that fails.
+        let (outcome, deltas, took) = tokio::time::timeout(
+            5 * longest,
+            ask(&base, std::time::Duration::from_secs(1), longest),
+        )
+        .await
+        .expect("the call stopped at its ceiling instead of running on");
+        let error = outcome.expect_err("an answer that never ends");
+        assert!(
+            format!("{error:#}").contains("reading the assistant's stream"),
+            "{error:#}"
+        );
+        assert!(timed_out(&error), "{error:#}");
+        assert!(
+            deltas.len() > 5,
+            "it was arriving all along: {} pieces",
+            deltas.len()
+        );
+        assert!(
+            took >= longest && took < 5 * longest,
+            "it stopped at the ceiling: {took:?}"
+        );
     }
 }

@@ -370,6 +370,8 @@ struct ConversationView: View {
     @State private var fullPickerDetent: PresentationDetent = .medium
     /// Text handed to the share sheet, nil while it is closed.
     @State private var shareText: ShareText?
+    /// A message's words on their way to the family's facts (#166).
+    @State private var addingFact: FamilyFactDraft?
     /// An attachment (and any caption) handed to the share sheet.
     @State private var sharePayload: SharePayload?
     /// A recording on its way to "Save to Files" (#79).
@@ -1003,6 +1005,9 @@ struct ConversationView: View {
         }
         .sheet(item: $shareText) { share in
             ShareSheet(text: share.text)
+        }
+        .sheet(item: $addingFact) { draft in
+            FamilyFactAddSheet(draft: draft)
         }
         .sheet(item: $exportFile) { file in
             FileExportPicker(url: file.url)
@@ -3652,6 +3657,13 @@ struct ConversationView: View {
                         let transcriptRow: TranscriptStore.MenuRow? = isRecording
                             ? attachment.flatMap { recordingTranscriptRow(for: $0, message: message) }
                             : nil
+                        // "Add to Family Facts" (#166): the message's words,
+                        // for somebody who may add a fact in this family.
+                        let canAddFact = FamilyFacts.offers(
+                            snapshot,
+                            serverFacts: AppSettings.assistantFacts,
+                            isOwner: session.isOwner,
+                            editors: session.family?.aiFactsEditors ?? "owner")
                         let menuSize = MessageContextMenu.size(
                             canReply: canReply,
                             canViewThread: canViewThread,
@@ -3663,7 +3675,8 @@ struct ConversationView: View {
                             page: menuPage,
                             isRecording: isRecording,
                             transcriptRow: transcriptRow,
-                            offersSpeed: isVoice)
+                            offersSpeed: isVoice,
+                            canAddFact: canAddFact)
                         floatingMenu(
                             size: menuSize,
                             over: rect,
@@ -3730,6 +3743,11 @@ struct ConversationView: View {
                                 },
                                 canEdit: canEdit,
                                 canCopy: canCopy,
+                                canAddFact: canAddFact,
+                                onAddFact: {
+                                    dismissReactionPicker()
+                                    addingFact = FamilyFactDraft(message: message.body)
+                                },
                                 canReport: canReport,
                                 reportsAssistant: canReportAssistant,
                                 blockState: blockState,

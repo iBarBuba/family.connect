@@ -32,6 +32,7 @@ use crate::views::composer::{
 };
 use crate::views::consent::AssistantConsentDialog;
 use crate::views::dialog::Confirm;
+use crate::views::facts::{AddFactDialog, ConsentAsk};
 use crate::views::group::GroupInfoDialog;
 use crate::views::poll::PollComposer;
 use crate::views::quiet::{use_quiet_reason, use_quiet_while};
@@ -115,6 +116,10 @@ pub struct ConversationProps {
     /// (docs/protocol.md, "Consenting to the assistant").
     #[prop_or_default]
     pub agreed_to_assistant: bool,
+    /// Whether this member may add to the family's facts, which puts "Add
+    /// to Family Facts" in a message's menu (fc_text::facts::may_add).
+    #[prop_or_default]
+    pub may_add_fact: bool,
     /// The text of recordings this member asked for, as this tab holds it
     /// (docs/protocol.md, "Transcripts on request").
     #[prop_or_default]
@@ -331,6 +336,8 @@ pub fn conversation(props: &ConversationProps) -> Html {
     // because it goes to its own endpoint and its own reader
     // (docs/protocol.md, "Reporting the assistant").
     let assistant_report = use_state(|| Option::<i64>::None);
+    // A message's words on their way to the family's facts.
+    let adding_fact = use_state(|| Option::<fc_text::facts::Prefill>::None);
     // The consent screen, raised by a send that would reach the model
     // before this member has agreed (docs/protocol.md, "Consenting to the
     // assistant"). The draft stays in the box either way: agreeing leaves
@@ -689,6 +696,27 @@ pub fn conversation(props: &ConversationProps) -> Html {
             assistant_report.set(Some(message_id))
         })
     };
+    let on_add_fact = {
+        let adding_fact = adding_fact.clone();
+        use_callback((), move |body: String, _| {
+            adding_fact.set(Some(fc_text::facts::prefill(&body)))
+        })
+    };
+    let add_fact_dialog = (*adding_fact).clone().map(|prefill| {
+        let on_close = {
+            let adding_fact = adding_fact.clone();
+            Callback::from(move |_: ()| adding_fact.set(None))
+        };
+        html! {
+            <AddFactDialog
+                {prefill}
+                agreed_to_assistant={props.agreed_to_assistant}
+                consent={ConsentAsk::of(props.assistant.as_ref(), props.family.as_ref())}
+                on_action={props.on_action.clone()}
+                {on_close}
+            />
+        }
+    });
 
     let replying_to = replying.and_then(|id| {
         let message = props.messages.iter().find(|message| message.id == id)?;
@@ -2004,6 +2032,7 @@ pub fn conversation(props: &ConversationProps) -> Html {
                                     on_edit={on_edit.clone()}
                                     on_report={on_report.clone()}
                                     on_report_assistant={on_report_assistant.clone()}
+                                    on_add_fact={props.may_add_fact.then(|| on_add_fact.clone())}
                                     on_jump={on_jump.clone()}
                                     transcription={(*transcription).clone()}
                                     transcripts={props.transcripts.of(message.attachments().iter().map(|attachment| attachment.id))}
@@ -2117,6 +2146,7 @@ pub fn conversation(props: &ConversationProps) -> Html {
             { report_dialog.unwrap_or_default() }
             { assistant_report_dialog.unwrap_or_default() }
             { consent_dialog.unwrap_or_default() }
+            { add_fact_dialog.unwrap_or_default() }
             if *group_info && props.item.chat.is_group() {
                 <GroupInfoDialog
                     chat={props.item.chat.clone()}

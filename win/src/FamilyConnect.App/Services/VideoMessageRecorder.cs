@@ -126,7 +126,7 @@ internal sealed class VideoMessageRecorder : IAsyncDisposable
         try
         {
             var found = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
-            return [.. found.Where(device => device.IsEnabled).Select(device => new CameraChoice(
+            return (CameraChoice[])[.. found.Where(device => device.IsEnabled).Select(device => new CameraChoice(
                 device.Id,
                 device.Name,
                 device.EnclosureLocation?.Panel switch

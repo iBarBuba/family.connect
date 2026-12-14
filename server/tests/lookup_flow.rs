@@ -116,6 +116,9 @@ struct Stub {
     search_delay: Mutex<Option<Duration>>,
     /// How long every call to the text deployment takes, while set.
     chat_delay: Mutex<Option<Duration>>,
+    /// While set, an answer in words arrives a word at a time, this long
+    /// before each piece — a slow model, steadily writing (#164).
+    chat_gap: Mutex<Option<Duration>>,
     next_call: Mutex<u32>,
 }
 
@@ -164,6 +167,29 @@ fn sse(events: Vec<Value>) -> Response {
         .into_response()
 }
 
+/// `words` as a slow model sends them: one event per word, `gap` before
+/// every event, the end included.
+fn trickled(words: &str, gap: Duration) -> Response {
+    let mut events: Vec<String> = words
+        .split_inclusive(' ')
+        .map(|piece| json!({"choices": [{"delta": {"content": piece}}]}).to_string())
+        .collect();
+    events.push(json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}).to_string());
+    events.push(
+        json!({"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 4}}).to_string(),
+    );
+    events.push("[DONE]".to_string());
+    let body = futures_util::stream::iter(events).then(move |event| async move {
+        tokio::time::sleep(gap).await;
+        Ok::<_, std::convert::Infallible>(format!("data: {event}\n\n"))
+    });
+    (
+        [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+        axum::body::Body::from_stream(body),
+    )
+        .into_response()
+}
+
 async fn stub(
     State(stub): State<Arc<Stub>>,
     uri: Uri,
@@ -203,6 +229,10 @@ async fn stub(
             .unwrap()
             .pop_front()
             .unwrap_or(Turn::Words("plain answer".to_string()));
+        let gap = *stub.chat_gap.lock().unwrap();
+        if let (Turn::Words(words), Some(gap)) = (&turn, gap) {
+            return trickled(words, gap);
+        }
         return match turn {
             Turn::Words(words) => sse(vec![
                 json!({"choices": [{"delta": {"content": words}}]}),
@@ -1529,17 +1559,22 @@ async fn the_assistants_answers_to_members_without_the_lookup_consent_stay_out()
     assert!(system.contains("blue clinic"), "{system}");
 }
 
-/// The whole reply has a deadline, not only its lookups: two `[ai]
-/// timeout_secs` from the start. Here every call to the text deployment
-/// takes 7 s against a 10 s timeout (the least the config allows), so none
-/// of them times out on its own — but three of them take 21 s, past the
-/// 20 s bound, however fast everything else is, so the third is cut off and
-/// the reply fails rather than running on.
+/// The whole reply has a deadline, not only its lookups: `[ai]
+/// timeout_secs` and then `[ai] max_call_secs` from the start (#164). Here
+/// every call to the text deployment takes 7 s against a 10 s silence limit
+/// (the least the config allows) and a 10 s ceiling, so none of them times
+/// out on its own — but three of them take 21 s, past the 20 s bound,
+/// however fast everything else is, so the third is cut off and the reply
+/// fails rather than running on.
 #[tokio::test]
 #[ignore = "requires PostgreSQL"]
 async fn the_whole_reply_has_a_deadline() {
     let (stub, addr) = spawn_stub().await;
-    let ts = server_with_lookups(addr, |cfg| cfg.ai.timeout_secs = 10).await;
+    let ts = server_with_lookups(addr, |cfg| {
+        cfg.ai.timeout_secs = 10;
+        cfg.ai.max_call_secs = 10;
+    })
+    .await;
     let (owner, chat) = owner_who_may_look_things_up(&ts).await;
     *stub.chat_delay.lock().unwrap() = Some(Duration::from_secs(7));
     stub.queue([
@@ -1567,4 +1602,132 @@ async fn the_whole_reply_has_a_deadline() {
         !row.iter().any(|m| m["body"] == "a late answer"),
         "nothing arrived after the deadline"
     );
+}
+
+/// What a slow model writes in the tests below: nine words, so with
+/// [`SLOW_GAP`] before each of its twelve events the answer takes 24 s to
+/// arrive — past one call's old 10 s deadline and a lookup reply's old 20 s.
+const SLOW_ANSWER: &str = "Light snow in the morning, clear by the afternoon.";
+
+/// The pause before each piece of [`SLOW_ANSWER`]: a fifth of the silence
+/// limit, so a word is never late.
+const SLOW_GAP: Duration = Duration::from_secs(2);
+
+/// A server whose text deployment is the stub, with the least silence limit
+/// the config allows, 10 s, and a 60 s ceiling.
+async fn impatient_server(addr: SocketAddr, lookups: bool) -> TestServer {
+    let tweak = |cfg: &mut Config| {
+        cfg.ai.timeout_secs = 10;
+        cfg.ai.max_call_secs = 60;
+    };
+    if lookups {
+        server_with_lookups(addr, tweak).await
+    } else {
+        spawn_server_with_config(move |cfg| {
+            assistant(cfg, addr);
+            tweak(cfg);
+        })
+        .await
+    }
+}
+
+/// A slow answer that keeps arriving is never cut off (#164). The silence
+/// limit used to be each call's whole deadline, and twice it the whole
+/// reply's: the answer after this lookup takes 24 s against a 10 s limit, a
+/// word every 2 s, and arrives whole.
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn a_slow_answer_that_keeps_arriving_is_never_cut_off() {
+    let (stub, addr) = spawn_stub().await;
+    let ts = impatient_server(addr, true).await;
+    let (owner, chat) = owner_who_may_look_things_up(&ts).await;
+    *stub.chat_gap.lock().unwrap() = Some(SLOW_GAP);
+    stub.queue([
+        Turn::Calls(vec![(
+            "get_weather",
+            json!({"place": "Tromsø"}).to_string(),
+        )]),
+        Turn::Words(SLOW_ANSWER.to_string()),
+    ]);
+    let mut ws = connect_ws(&ts, &owner).await;
+    let started = tokio::time::Instant::now();
+    say(&ts, &owner, chat, "will it snow in Tromsø tomorrow?").await;
+    let frames = frames_until(&mut ws, ends_the_reply).await;
+    let took = started.elapsed();
+
+    assert_eq!(
+        stub.chat_requests().len(),
+        2,
+        "a lookup round, then the answer"
+    );
+    let end = frames.last().expect("the end");
+    assert_eq!(
+        end["type"], "message_edited",
+        "the answer was cut off: {end}"
+    );
+    let body = end["message"]["body"].as_str().unwrap_or_default();
+    assert!(body.contains(SLOW_ANSWER), "{body}");
+    assert!(
+        took > Duration::from_secs(20),
+        "it outlived both old deadlines, or this proves nothing: {took:?}"
+    );
+}
+
+/// The same without lookups: the ordinary answer, the path most questions
+/// take, arrives whole too — and streamed, a piece at a time.
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn a_slow_answer_without_lookups_is_never_cut_off_either() {
+    let (stub, addr) = spawn_stub().await;
+    let ts = impatient_server(addr, false).await;
+    let (owner, _) = ts.register("owner", "Olive").await;
+    ts.create_family(&owner, "The Smiths").await;
+    let chat = ai_chat(&ts, &owner).await;
+    *stub.chat_gap.lock().unwrap() = Some(SLOW_GAP);
+    stub.queue([Turn::Words(SLOW_ANSWER.to_string())]);
+    let mut ws = connect_ws(&ts, &owner).await;
+    let started = tokio::time::Instant::now();
+    say(&ts, &owner, chat, "will it snow tomorrow?").await;
+    let frames = frames_until(&mut ws, ends_the_reply).await;
+    let took = started.elapsed();
+
+    let end = frames.last().expect("the end");
+    assert_eq!(
+        end["type"], "message_edited",
+        "the answer was cut off: {end}"
+    );
+    assert_eq!(end["message"]["body"], SLOW_ANSWER, "{end}");
+    let pieces = frames.iter().filter(|f| f["type"] == "ai_delta").count();
+    assert!(pieces > 1, "it streamed as it arrived: {pieces} pieces");
+    assert!(
+        took > Duration::from_secs(10),
+        "it outlived the old deadline, or this proves nothing: {took:?}"
+    );
+}
+
+/// Silence is still given up on: a text deployment that sends nothing for
+/// `[ai] timeout_secs` ends the reply in `ai_error`, as a timed-out reply
+/// always has — long before the provider would have answered.
+#[tokio::test]
+#[ignore = "requires PostgreSQL"]
+async fn a_text_deployment_that_sends_nothing_is_still_given_up_on() {
+    let (stub, addr) = spawn_stub().await;
+    let ts = impatient_server(addr, false).await;
+    let (owner, _) = ts.register("owner", "Olive").await;
+    ts.create_family(&owner, "The Smiths").await;
+    let chat = ai_chat(&ts, &owner).await;
+    let silent = Duration::from_secs(25);
+    *stub.chat_delay.lock().unwrap() = Some(silent);
+    stub.queue([Turn::Words("too late".to_string())]);
+    let mut ws = connect_ws(&ts, &owner).await;
+    let started = tokio::time::Instant::now();
+    say(&ts, &owner, chat, "anybody there?").await;
+    let frames = frames_until(&mut ws, ends_the_reply).await;
+    let took = started.elapsed();
+
+    let end = frames.last().expect("the end");
+    assert_eq!(end["type"], "ai_error", "{end}");
+    assert!(took < silent, "it did not wait the provider out: {took:?}");
+    let rows = messages_in(&ts, &owner, chat).await;
+    assert!(!rows.iter().any(|m| m["body"] == "too late"), "{rows:?}");
 }

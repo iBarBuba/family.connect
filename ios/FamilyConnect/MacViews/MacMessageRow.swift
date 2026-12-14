@@ -105,6 +105,9 @@ struct MacMessageRow: View {
     /// Clicking a call record rings the peer again; nil when calls are
     /// off on this server.
     var onCallBack: (() -> Void)? = nil
+    /// "Add to Family Facts": the message's words, for somebody who may add
+    /// a fact (`FamilyFacts.offersFromMessage`, #167). Nil when not offered.
+    var onAddFact: (() -> Void)? = nil
 
     @Environment(ChatSyncCoordinator.self) private var coordinator
     /// Shared preview cache — asking it for a link's state is what starts
@@ -550,6 +553,11 @@ struct MacMessageRow: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(message.body, forType: .string)
             }
+        }
+        // Inside the not-hidden block, like Copy: a blocked member's words
+        // must not leave the row by this door either.
+        if let onAddFact {
+            Button("Add to Family Facts", action: onAddFact)
         }
         }
         if message.state == .failed && !isHidden {

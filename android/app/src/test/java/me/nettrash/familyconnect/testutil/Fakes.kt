@@ -25,6 +25,8 @@ import me.nettrash.familyconnect.data.net.AvatarApi
 import me.nettrash.familyconnect.data.net.ChatApi
 import me.nettrash.familyconnect.data.net.ConnectivityObserver
 import me.nettrash.familyconnect.data.net.FamilyApi
+import me.nettrash.familyconnect.data.net.dto.AssistantFactResponse
+import me.nettrash.familyconnect.data.net.dto.AssistantFactsResponse
 import me.nettrash.familyconnect.data.net.dto.ApproveResponse
 import me.nettrash.familyconnect.data.net.dto.AssistantDto
 import me.nettrash.familyconnect.data.net.dto.AssistantConsentResponse
@@ -315,8 +317,10 @@ class FakeSettingsRepository(initial: SettingsState = SettingsState()) : Setting
         transcribe: Boolean,
         transcribeMaxBytes: Long?,
         lookups: List<String>?,
+        facts: Boolean,
     ) {
         _state.value = _state.value.copy(
+            assistantFacts = userId != null && facts,
             assistantLookups = if (userId != null) {
                 lookups.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
             } else {
@@ -368,6 +372,10 @@ class FakeSettingsRepository(initial: SettingsState = SettingsState()) : Setting
 
     override suspend fun setFamilyAiLookups(enabled: Boolean) {
         _state.value = _state.value.copy(familyAiLookups = enabled)
+    }
+
+    override suspend fun setFamilyAiFacts(enabled: Boolean, editors: String) {
+        _state.value = _state.value.copy(familyAiFacts = enabled, familyAiFactsEditors = editors)
     }
 
     override suspend fun setGreetingsEnabled(enabled: Boolean) {
@@ -958,6 +966,75 @@ class FakeFamilyApi : FamilyApi {
     override suspend fun setGreetingPlaces(familyId: Long?, places: List<String>): ApiResult<FamilyResponse> {
         greetingPlacesSet += places
         return createResult
+    }
+
+    /** Every ai_instructions PATCH, in order. */
+    val aiInstructionsSet = mutableListOf<String>()
+
+    override suspend fun setAiInstructions(familyId: Long?, text: String): ApiResult<FamilyResponse> {
+        aiInstructionsSet += text
+        familyCalls += "setAiInstructions" to familyId
+        return createResult
+    }
+
+    /** Every ai_facts PATCH, in order. */
+    val aiFactsSet = mutableListOf<Boolean>()
+
+    override suspend fun setAiFacts(familyId: Long?, enabled: Boolean): ApiResult<FamilyResponse> {
+        aiFactsSet += enabled
+        return createResult
+    }
+
+    /** Every ai_facts_editors PATCH, in order. */
+    val aiFactsEditorsSet = mutableListOf<String>()
+
+    override suspend fun setAiFactsEditors(familyId: Long?, editors: String): ApiResult<FamilyResponse> {
+        aiFactsEditorsSet += editors
+        return createResult
+    }
+
+    /** What `GET …/assistant/facts` answers. */
+    var factsResult: ApiResult<AssistantFactsResponse> = ApiResult.Ok(AssistantFactsResponse(emptyList()))
+
+    /** How many times the facts were read — they are never cached. */
+    var factsReads = 0
+
+    override suspend fun assistantFacts(familyId: Long?): ApiResult<AssistantFactsResponse> {
+        factsReads += 1
+        familyCalls += "assistantFacts" to familyId
+        return factsResult
+    }
+
+    /** Every text `POST …/assistant/facts` was sent, in order. */
+    val factsAdded = mutableListOf<String>()
+
+    /** What adding answers; scripted per call from the front, then [addFactResult]. */
+    val addFactResults = ArrayDeque<ApiResult<AssistantFactResponse>>()
+    var addFactResult: ApiResult<AssistantFactResponse> =
+        ApiResult.NetworkError(IllegalStateException("unscripted addAssistantFact"))
+
+    override suspend fun addAssistantFact(familyId: Long?, text: String): ApiResult<AssistantFactResponse> {
+        factsAdded += text
+        familyCalls += "addAssistantFact" to familyId
+        return addFactResults.removeFirstOrNull() ?: addFactResult
+    }
+
+    /** Every fact id removed one at a time, in order. */
+    val factsRemoved = mutableListOf<Long>()
+    var removeFactResult: ApiResult<Unit> = ApiResult.Ok(Unit)
+
+    override suspend fun removeAssistantFact(familyId: Long?, factId: Long): ApiResult<Unit> {
+        factsRemoved += factId
+        return removeFactResult
+    }
+
+    /** How many times every fact was removed at once. */
+    var removeAllFactsCalls = 0
+    var removeAllFactsResult: ApiResult<Unit> = ApiResult.Ok(Unit)
+
+    override suspend fun removeAllAssistantFacts(familyId: Long?): ApiResult<Unit> {
+        removeAllFactsCalls += 1
+        return removeAllFactsResult
     }
     override suspend fun joinRequests(familyId: Long?): ApiResult<JoinRequestsResponse> = joinRequestsResult
 

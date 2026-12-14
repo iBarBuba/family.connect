@@ -203,7 +203,7 @@ internal static class StickerImaging
             return StickerPicture.Moving(
                 drawn, width, height,
                 // The durations the walk read, frame for frame — the same file's word the compositor drew by.
-                StickerAnimation.Clock([.. layout.StatedMs.Select(ms => (int)Math.Min(ms, int.MaxValue))], drawn.Count),
+                StickerAnimation.Clock((int[])[.. layout.StatedMs.Select(ms => (int)Math.Min(ms, int.MaxValue))], drawn.Count),
                 StickerAnimation.DecodedBytes(drawn.Count, width, height));
         }
         catch (Exception e)

@@ -182,6 +182,8 @@ struct MacConversationView: View {
     @State private var afterAssistantConsent: (() -> Void)?
     /// Owned by the window rather than by a row, which scrolls away.
     @State private var reportTarget: ReportTarget?
+    /// A message's words on their way to the family's facts (#167).
+    @State private var addingFact: FamilyFactDraft?
     /// The assistant reply being reported, if any — its own target, because
     /// it goes to its own endpoint and its own reader (docs/protocol.md,
     /// "Reporting the assistant").
@@ -492,6 +494,17 @@ struct MacConversationView: View {
             liveFamilyMembers: members.filter { !$0.hasLeft && !$0.accountDeleted }.count)
     }
 
+    /// "Add to Family Facts" on this message (#167): the phone's rule
+    /// (`FamilyFacts.offers`), for somebody who may add a fact in this
+    /// family — words, never a recording or a call record's placeholder.
+    private func offersAddFact(_ message: MessageSnapshot) -> Bool {
+        FamilyFacts.offers(
+            message,
+            serverFacts: AppSettings.assistantFacts,
+            isOwner: session.isOwner,
+            editors: session.family?.aiFactsEditors ?? "owner")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             thread
@@ -562,6 +575,9 @@ struct MacConversationView: View {
                     }
                 },
                 onCancel: { assistantReportTarget = nil })
+        }
+        .sheet(item: $addingFact) { draft in
+            FamilyFactAddSheet(draft: draft)
         }
         .sheet(item: $reportTarget) { target in
             ReportSheet(
@@ -1058,7 +1074,10 @@ struct MacConversationView: View {
                                         String(localized: "The file could not be downloaded."))
                                 },
                                 memberCount: familyMemberCount,
-                                onCallBack: canCall ? { startCall() } : nil)
+                                onCallBack: canCall ? { startCall() } : nil,
+                                onAddFact: offersAddFact(row.message)
+                                    ? { addingFact = FamilyFactDraft(message: row.message.body) }
+                                    : nil)
                                 .id(row.message.localID)
                                 // A jumped-to row is briefly tinted, so
                                 // the eye lands on the right one — the

@@ -1554,7 +1554,7 @@ public sealed partial class ChatsView : UserControl
         }
         var plan = whole
             ? null
-            : ConversationRows.Plan([.. drawnRows.Select(row => new RowMark(row.Key, row.Signature))], wanted, index => drawnRows[index].Settled);
+            : ConversationRows.Plan((RowMark[])[.. drawnRows.Select(row => new RowMark(row.Key, row.Signature))], wanted, index => drawnRows[index].Settled);
         if (whole)
         {
             balloons.Clear();
@@ -3131,7 +3131,7 @@ public sealed partial class ChatsView : UserControl
             {
                 return;
             }
-            PendingVoice? voice = staged is not null && VoiceLook.IsPendingVoice(row.Body, [staged.Kind])
+            PendingVoice? voice = staged is not null && VoiceLook.IsPendingVoice(row.Body, (string[])[staged.Kind])
                 ? new PendingVoice(staged.Waveform, staged.DurationMs)
                 : null;
             if (stagedVoices.Count >= 32)
@@ -4847,7 +4847,7 @@ public sealed partial class ChatsView : UserControl
             if (settling.Count > 0)
             {
                 // A Stop or a Delete already under way lands in review after this: it is kept when it does.
-                work.Add(ParkReviewAfterAsync([.. settling]));
+                work.Add(ParkReviewAfterAsync((Task[])[.. settling]));
             }
         }
         // The app is going: what the disk refused and memory held is offered to the disk once more, after the rest.
@@ -5299,7 +5299,7 @@ public sealed partial class ChatsView : UserControl
             note = await VoiceShape.ShapedAsync(note);
             handle = await Task.Run(() => store.Stage(note));
             chat.Send(
-                string.Empty, replyToMessageId: replyTo, pendingFiles: [handle],
+                string.Empty, replyToMessageId: replyTo, pendingFiles: (string[])[handle],
                 mentions: ComposerMentions.ForSend(string.Empty, Candidates(chat), IsShared(chat)));
         }
         catch (Exception e)
@@ -5317,7 +5317,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
             sendingMedia = false;
             DrawSlot();
@@ -5772,7 +5772,7 @@ public sealed partial class ChatsView : UserControl
                 {
                     columns.Add(notSent);
                 }
-                columns.AddRange([player.Toggle, wave, player.Time, send, delete]);
+                columns.AddRange((FrameworkElement[])[player.Toggle, wave, player.Time, send, delete]);
                 for (var at = 0; at < columns.Count; at++)
                 {
                     line.ColumnDefinitions.Add(new ColumnDefinition
@@ -5930,7 +5930,7 @@ public sealed partial class ChatsView : UserControl
                 return;
             }
             chat.Send(
-                caption, replyToMessageId: entry.ReplyToMessageId, pendingFiles: [handle],
+                caption, replyToMessageId: entry.ReplyToMessageId, pendingFiles: (string[])[handle],
                 mentions: ComposerMentions.ForSend(caption, Candidates(chat), IsShared(chat)));
             if (!await Task.Run(() => parked.Remove(entry)))
             {
@@ -5957,7 +5957,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
             sendingMedia = false;
             DrawSlot();
@@ -8589,7 +8589,7 @@ public sealed partial class ChatsView : UserControl
             }
             else
             {
-                chat.Send(string.Empty, replyTo, pendingFiles: [handle]);
+                chat.Send(string.Empty, replyTo, pendingFiles: (string[])[handle]);
             }
             if (gone)
             {
@@ -8621,7 +8621,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
         }
     }
@@ -9520,7 +9520,7 @@ public sealed partial class ChatsView : UserControl
 
     /// <summary>A circle, in the viewer: its circle, and its own bar under it.</summary>
     /// <remarks>Only ever handed what <see cref="MessageDto.RoundVideo"/> found — S5.1's test of the whole message.</remarks>
-    private void OpenRound(AttachmentDto video) => OpenViewer([video], 0, round: true);
+    private void OpenRound(AttachmentDto video) => OpenViewer((AttachmentDto[])[video], 0, round: true);
 
     /// <summary>
     /// The viewer shows a video message, or stops showing one: a SOLID backdrop, the player square and filled, the ring
@@ -10001,7 +10001,7 @@ public sealed partial class ChatsView : UserControl
         // Drawn, or known to be undrawable here: either way a redraw has nothing to try again. Bytes that did not come are
         // not remembered (ShowStickerAsync), and the next redraw builds it again to ask.
         SettlesWhen(() => word.Visibility == Visibility.Collapsed || stickerPictures.Holds(picture.Id));
-        IReadOnlyList<AttachmentDto> album = [picture];
+        IReadOnlyList<AttachmentDto> album = (AttachmentDto[])[picture];
         frame.Tapped += (_, _) => OpenViewer(album, 0);
         return frame;
     }
@@ -10479,7 +10479,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
             sendingSticker = false;
         }
@@ -10609,7 +10609,7 @@ public sealed partial class ChatsView : UserControl
         }
         if (open == chat)
         {
-            await IngestAsync(chat, strip, [.. files.Take(AssistantPictures.MaxPerQuestion)]);
+            await IngestAsync(chat, strip, (StorageFile[])[.. files.Take(AssistantPictures.MaxPerQuestion)]);
         }
     }
 
@@ -10772,7 +10772,7 @@ public sealed partial class ChatsView : UserControl
                 ? (await content.GetStorageItemsAsync()).OfType<StorageFile>().ToList()
                 : [];
             var text = content.Contains(StandardDataFormats.Text) ? await content.GetTextAsync() : string.Empty;
-            switch (PasteRules.Decision([.. files.Select(file => file.Name)], text))
+            switch (PasteRules.Decision((string[])[.. files.Select(file => file.Name)], text))
             {
                 case PasteDecision.Attach:
                     await IngestAsync(chat, Staging(chat.ChatId), files);
@@ -10784,7 +10784,7 @@ public sealed partial class ChatsView : UserControl
             if (content.Contains(StandardDataFormats.Bitmap))
             {
                 var picture = await PictureFileAsync(await content.GetBitmapAsync());
-                await IngestAsync(chat, Staging(chat.ChatId), [picture]);
+                await IngestAsync(chat, Staging(chat.ChatId), (StorageFile[])[picture]);
                 return;
             }
             if (fromMenu)

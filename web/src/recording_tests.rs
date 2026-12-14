@@ -654,6 +654,8 @@ async fn a_not_sent_message_to_the_model_asks_first() {
         transcribe_max_bytes: None,
         lookups: Vec::new(),
         greeting_weather: false,
+        instructions: false,
+        facts: false,
     });
     asked.agreed_to_assistant = false;
     asked.not_sent = vec![not_sent(3, 4_000, None, "")];
