@@ -955,7 +955,11 @@ mod tests {
     #[test]
     fn the_fake_answers_the_gate_over_real_http() {
         use fc_core::rt::{Http, HttpRequest, Method};
+        crate::services::soup_http::soup_ready();
+        // Never freed, as GTK's is not: were libsoup's worker threads to drop the last reference,
+        // what is left on it would be finalised off this thread and abort the run (issue #178).
         let context = glib::MainContext::new();
+        std::mem::forget(context.clone());
         context
             .with_thread_default(|| {
                 context.block_on(async {
