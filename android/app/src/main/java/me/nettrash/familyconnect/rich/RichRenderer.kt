@@ -90,6 +90,11 @@ class RichRenderer internal constructor(
         val key = job.cacheKey(v)
         memory.get(key)?.let { return it }
         val producer = synchronized(inFlight) {
+            // Again, under the lock (#180): a job that finished since the
+            // look above kept its result before it left [inFlight], under
+            // this lock. Without this, a second job would read the drawing
+            // back from disk and hand out a copy.
+            memory.get(key)?.let { return it }
             inFlight[key] ?: scope.async(start = CoroutineStart.LAZY) { produce(key, job) }.also {
                 // Registered BEFORE it starts, so its own removal (in
                 // `produce`'s finally) can never run first and leave a

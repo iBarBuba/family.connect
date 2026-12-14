@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,6 +22,9 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -64,12 +68,41 @@ class RichRendererTest {
         }
     }
 
-    private fun renderer(engine: RichEngine, version: String = "v1") = RichRenderer(
+    private fun renderer(
+        engine: RichEngine,
+        version: String = "v1",
+        memory: RichMemoryCache = RichMemoryCache(),
+    ) = RichRenderer(
         engine = engine,
         disk = RichDiskCache(folder.root),
         versionSource = { version },
         scope = scope,
+        memory = memory,
     )
+
+    /**
+     * Holds whoever next misses in it — after the miss, before the caller
+     * goes on — until [release]. A caller can then be kept between its look
+     * in memory and its look for a job in flight.
+     */
+    private class HeldMemory : RichMemoryCache() {
+        private val armed = AtomicBoolean(false)
+        private val released = CountDownLatch(1)
+        val missed = CountDownLatch(1)
+
+        fun holdNextMiss() = armed.set(true)
+
+        fun release() = released.countDown()
+
+        override fun get(key: String): RichResult? {
+            val found = super.get(key)
+            if (found == null && armed.compareAndSet(true, false)) {
+                missed.countDown()
+                released.await(10, TimeUnit.SECONDS)
+            }
+            return found
+        }
+    }
 
     @Test
     fun aDrawingIsMadeOnceAndKept() = runBlocking {
@@ -128,6 +161,37 @@ class RichRendererTest {
         val results = askers.awaitAll()
         assertEquals(1, engine.calls.get())
         assertTrue(results.all { it === results.first() })
+    }
+
+    /**
+     * #180: a caller that misses in memory while the only job for its key is
+     * still drawing, and looks for that job only after it has finished, is
+     * handed the job's drawing — not a second job that reads the PNG back
+     * from disk and hands out a copy.
+     */
+    @Test
+    fun aCallerThatJustMissesAFinishedJobGetsItsDrawingNotACopy() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val engine = FakeEngine {
+            started.complete(Unit)
+            gate.await()
+            drawing()
+        }
+        val memory = HeldMemory()
+        val renderer = renderer(engine, memory = memory)
+        val first = scope.async { renderer.draw(job) }
+        // Drawing: every look in memory the first caller and its job make
+        // before the engine is behind them.
+        withTimeout(10_000) { started.await() }
+        memory.holdNextMiss()
+        val late = scope.async { renderer.draw(job) }
+        assertTrue("the late caller missed", memory.missed.await(10, TimeUnit.SECONDS))
+        gate.complete(Unit)
+        val drawn = first.await()
+        memory.release()
+        assertSame(drawn, late.await())
+        assertEquals(1, engine.calls.get())
     }
 
     @Test
