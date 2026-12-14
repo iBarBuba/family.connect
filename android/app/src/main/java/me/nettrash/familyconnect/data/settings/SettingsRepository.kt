@@ -290,6 +290,13 @@ data class SettingsState(
      */
     val assistantLookupConsentAt: String? = null,
     /**
+     * Whether this server keeps facts for the family's assistant
+     * (`assistant.facts`, docs/protocol.md, "The family's own assistant").
+     * Without it no facts screen, switch or "Add to family facts" is
+     * offered. Cleared with the assistant, like the capabilities above.
+     */
+    val assistantFacts: Boolean = false,
+    /**
      * Whether the family's OWNER has allowed a photograph a member points
      * the assistant at to be shown to the model (`Family.ai_vision`) — in
      * their own assistant chat, and since #56 on an `@ai` message in the
@@ -341,6 +348,18 @@ data class SettingsState(
      * "Looking things up"). FALSE by default and bound to no other switch.
      */
     val familyAiLookups: Boolean = false,
+    /**
+     * The owner's facts switch (`Family.ai_facts`): whether the family's
+     * facts go to the assistant. FALSE by default. Mirrored so the facts
+     * screen can say they are kept but unused without a round trip.
+     */
+    val familyAiFacts: Boolean = false,
+    /**
+     * Who may add a fact (`Family.ai_facts_editors`): `"owner"` or
+     * `"members"`. Mirrored so a message's menu can decide whether to offer
+     * "Add to family facts" without a round trip.
+     */
+    val familyAiFactsEditors: String = "owner",
     /**
      * Whether the SERVER posts daily greetings at all (`GET /me` →
      * greetings_enabled). Account-scoped like the assistant's own
@@ -455,6 +474,7 @@ suspend fun SettingsRepository.mirrorFamilySwitches(family: FamilyDto) {
     setFamilyAiGreeting(family.aiGreeting)
     setFamilyAiTranscripts(family.aiTranscripts)
     setFamilyAiLookups(family.aiLookups)
+    setFamilyAiFacts(family.aiFacts, family.aiFactsEditors)
 }
 
 interface SettingsRepository {
@@ -591,6 +611,8 @@ interface SettingsRepository {
         transcribeMaxBytes: Long? = null,
         /** `assistant.lookups`: the providers named; empty or null when there are none. */
         lookups: List<String>? = null,
+        /** `assistant.facts`: whether this server keeps facts for the family's assistant. */
+        facts: Boolean = false,
     )
 
     /**
@@ -652,6 +674,15 @@ interface SettingsRepository {
      * included.
      */
     suspend fun setFamilyAiLookups(enabled: Boolean)
+
+    /**
+     * Record the family's facts switch and who may add facts
+     * (`ai_facts`, `ai_facts_editors`), from `GET /families/mine`, `GET /me`
+     * or the owner's own PATCH. Unconditional, like the switches above: an
+     * owner narrowing who may add must reach every device, or a message's
+     * menu would go on offering an Add the server refuses.
+     */
+    suspend fun setFamilyAiFacts(enabled: Boolean, editors: String)
 
     /** Record what `GET /me` said about daily greetings on this server. */
     suspend fun setGreetingsEnabled(enabled: Boolean)
@@ -814,6 +845,9 @@ class DataStoreSettingsRepository @Inject constructor(
         // Plain, for FAMILY_AI_VISION's reason: missing and `false` both
         // mean nothing is looked up.
         val FAMILY_AI_LOOKUPS = booleanPreferencesKey("family_ai_lookups")
+        val FAMILY_AI_FACTS = booleanPreferencesKey("family_ai_facts")
+        val FAMILY_AI_FACTS_EDITORS = stringPreferencesKey("family_ai_facts_editors")
+        val ASSISTANT_FACTS = booleanPreferencesKey("assistant_facts")
         val GREETINGS_ENABLED = booleanPreferencesKey("greetings_enabled")
         val CALLS_ENABLED = booleanPreferencesKey("calls_enabled")
         val VIDEO_CALLS_ENABLED = booleanPreferencesKey("video_calls_enabled")
@@ -892,12 +926,15 @@ class DataStoreSettingsRepository @Inject constructor(
                 ?.filter { it.isNotBlank() }
                 .orEmpty(),
             assistantLookupConsentAt = prefs[Keys.ASSISTANT_LOOKUP_CONSENT_AT],
+            assistantFacts = prefs[Keys.ASSISTANT_FACTS] == true,
             familyAiVision = prefs[Keys.FAMILY_AI_VISION] == true,
             familyAiHistory = prefs[Keys.FAMILY_AI_HISTORY] ?: true,
             familyAiHistoryPhotos = prefs[Keys.FAMILY_AI_HISTORY_PHOTOS] == true,
             familyAiGreeting = prefs[Keys.FAMILY_AI_GREETING] == true,
             familyAiTranscripts = prefs[Keys.FAMILY_AI_TRANSCRIPTS] == true,
             familyAiLookups = prefs[Keys.FAMILY_AI_LOOKUPS] == true,
+            familyAiFacts = prefs[Keys.FAMILY_AI_FACTS] == true,
+            familyAiFactsEditors = prefs[Keys.FAMILY_AI_FACTS_EDITORS] ?: "owner",
             greetingsEnabled = prefs[Keys.GREETINGS_ENABLED] == true,
             callsEnabled = prefs[Keys.CALLS_ENABLED] == true,
             videoCallsEnabled = prefs[Keys.VIDEO_CALLS_ENABLED] == true,
@@ -1134,6 +1171,7 @@ class DataStoreSettingsRepository @Inject constructor(
         transcribe: Boolean,
         transcribeMaxBytes: Long?,
         lookups: List<String>?,
+        facts: Boolean,
     ) {
         dataStore.edit { prefs ->
             if (userId != null && displayName != null) {
@@ -1165,6 +1203,7 @@ class DataStoreSettingsRepository @Inject constructor(
                 } else {
                     prefs[Keys.ASSISTANT_LOOKUPS] = named.joinToString("\n")
                 }
+                prefs[Keys.ASSISTANT_FACTS] = facts
             } else {
                 // Cleared rather than left stale: a server that turned the
                 // assistant off must stop offering `@ai` on the next resync.
@@ -1179,6 +1218,7 @@ class DataStoreSettingsRepository @Inject constructor(
                 prefs.remove(Keys.ASSISTANT_TRANSCRIBE)
                 prefs.remove(Keys.ASSISTANT_TRANSCRIBE_MAX_BYTES)
                 prefs.remove(Keys.ASSISTANT_LOOKUPS)
+                prefs.remove(Keys.ASSISTANT_FACTS)
             }
         }
     }
@@ -1229,6 +1269,14 @@ class DataStoreSettingsRepository @Inject constructor(
     override suspend fun setFamilyAiLookups(enabled: Boolean) {
         // Unconditional, false included. See the interface.
         dataStore.edit { it[Keys.FAMILY_AI_LOOKUPS] = enabled }
+    }
+
+    override suspend fun setFamilyAiFacts(enabled: Boolean, editors: String) {
+        // Unconditional, false included. See the interface.
+        dataStore.edit {
+            it[Keys.FAMILY_AI_FACTS] = enabled
+            it[Keys.FAMILY_AI_FACTS_EDITORS] = editors
+        }
     }
 
     override suspend fun setGreetingsEnabled(enabled: Boolean) {

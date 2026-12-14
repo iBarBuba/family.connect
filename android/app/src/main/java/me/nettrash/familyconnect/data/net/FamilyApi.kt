@@ -15,6 +15,9 @@
 
 package me.nettrash.familyconnect.data.net
 
+import me.nettrash.familyconnect.data.net.dto.AddAssistantFactRequest
+import me.nettrash.familyconnect.data.net.dto.AssistantFactResponse
+import me.nettrash.familyconnect.data.net.dto.AssistantFactsResponse
 import me.nettrash.familyconnect.data.net.dto.AssistantReportResponse
 import me.nettrash.familyconnect.data.net.dto.CreateAssistantReportRequest
 import me.nettrash.familyconnect.data.net.dto.ResetPasswordRequest
@@ -151,6 +154,39 @@ interface FamilyApi {
      * answer, never the request, is what a caller shows.
      */
     suspend fun setGreetingPlaces(familyId: Long?, places: List<String>): ApiResult<FamilyResponse>
+
+    /**
+     * Owner-only: the instructions for the family's assistant
+     * (docs/protocol.md, "The family's own assistant"). The text REPLACES
+     * the stored one; `""` clears it. At most 2,000 characters.
+     */
+    suspend fun setAiInstructions(familyId: Long?, text: String): ApiResult<FamilyResponse>
+
+    /** Owner-only: "Use the family's facts". OFF by default, bound to no other switch. */
+    suspend fun setAiFacts(familyId: Long?, enabled: Boolean): ApiResult<FamilyResponse>
+
+    /** Owner-only: who may add a fact, `"owner"` or `"members"`. */
+    suspend fun setAiFactsEditors(familyId: Long?, editors: String): ApiResult<FamilyResponse>
+
+    /**
+     * The family's facts, oldest first. EVERY member, whatever the owner's
+     * switches and whatever this server offers: a family can always see,
+     * and so remove, what it saved.
+     */
+    suspend fun assistantFacts(familyId: Long?): ApiResult<AssistantFactsResponse>
+
+    /**
+     * Add one: the owner, or any member while `ai_facts_editors` is
+     * `"members"`, and only with the adder's assistant consent — a fact is
+     * their words, going to the model.
+     */
+    suspend fun addAssistantFact(familyId: Long?, text: String): ApiResult<AssistantFactResponse>
+
+    /** Remove one: whoever added it, or the owner. */
+    suspend fun removeAssistantFact(familyId: Long?, factId: Long): ApiResult<Unit>
+
+    /** Owner-only: remove every fact at once. */
+    suspend fun removeAllAssistantFacts(familyId: Long?): ApiResult<Unit>
     suspend fun joinRequests(familyId: Long?): ApiResult<JoinRequestsResponse>
     suspend fun approve(familyId: Long?, requestId: Long): ApiResult<ApproveResponse>
     suspend fun reject(familyId: Long?, requestId: Long): ApiResult<Unit>
@@ -303,6 +339,27 @@ class DefaultFamilyApi @Inject constructor(
 
     override suspend fun setGreetingPlaces(familyId: Long?, places: List<String>): ApiResult<FamilyResponse> =
         client.patch(FamilyPaths.root(familyId), PatchFamilyRequest.greetingPlaces(places))
+
+    override suspend fun setAiInstructions(familyId: Long?, text: String): ApiResult<FamilyResponse> =
+        client.patch(FamilyPaths.root(familyId), PatchFamilyRequest.aiInstructions(text))
+
+    override suspend fun setAiFacts(familyId: Long?, enabled: Boolean): ApiResult<FamilyResponse> =
+        client.patch(FamilyPaths.root(familyId), PatchFamilyRequest.aiFacts(enabled))
+
+    override suspend fun setAiFactsEditors(familyId: Long?, editors: String): ApiResult<FamilyResponse> =
+        client.patch(FamilyPaths.root(familyId), PatchFamilyRequest.aiFactsEditors(editors))
+
+    override suspend fun assistantFacts(familyId: Long?): ApiResult<AssistantFactsResponse> =
+        client.get(FamilyPaths.root(familyId) + "/assistant/facts")
+
+    override suspend fun addAssistantFact(familyId: Long?, text: String): ApiResult<AssistantFactResponse> =
+        client.post(FamilyPaths.root(familyId) + "/assistant/facts", AddAssistantFactRequest(text))
+
+    override suspend fun removeAssistantFact(familyId: Long?, factId: Long): ApiResult<Unit> =
+        client.delete(FamilyPaths.root(familyId) + "/assistant/facts/$factId")
+
+    override suspend fun removeAllAssistantFacts(familyId: Long?): ApiResult<Unit> =
+        client.delete(FamilyPaths.root(familyId) + "/assistant/facts")
 
     override suspend fun joinRequests(familyId: Long?): ApiResult<JoinRequestsResponse> =
         client.get(FamilyPaths.scoped(familyId) + "/join-requests")

@@ -94,6 +94,8 @@ import me.nettrash.familyconnect.data.net.dto.ReplyToDto
 import me.nettrash.familyconnect.util.resolvedDisplayName
 import me.nettrash.familyconnect.util.MemberMention
 import me.nettrash.familyconnect.util.GroupRules
+import me.nettrash.familyconnect.util.FamilyFacts
+import me.nettrash.familyconnect.data.repo.FamilyStatus
 import me.nettrash.familyconnect.data.net.dto.MentionDto
 import me.nettrash.familyconnect.calls.CallStarter
 import me.nettrash.familyconnect.calls.CallState
@@ -305,6 +307,22 @@ class ChatViewModel @Inject constructor(
      */
     val blockedUserIds: StateFlow<Set<Long>> = settings.state.map { it.blockedUserIds }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /**
+     * Whether a message's menu offers "Add to family facts": the server
+     * keeps facts, and this member is the owner or the family lets every
+     * member add (docs/protocol.md, "The family's own assistant"). Which
+     * messages offer it is [me.nettrash.familyconnect.util.FamilyFacts.offersFromMessage]'s.
+     */
+    val mayAddFact: StateFlow<Boolean> = settings.state
+        .map {
+            FamilyFacts.mayAdd(
+                serverFacts = it.assistantFacts,
+                isOwner = it.familyStatus == FamilyStatus.OWNER,
+                editors = it.familyAiFactsEditors,
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** The operator's published contact, for the report sheet. */
     val supportContact: StateFlow<String?> = settings.state.map { it.supportContact }
