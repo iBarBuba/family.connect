@@ -2576,8 +2576,12 @@ public sealed partial class ChatsView : UserControl
         var textHost = recording is not null && transcriptHosts.TryGetValue(recording.Id, out var hosts) && hosts.Count > 0
             ? hosts[0]
             : null;
+        // "Add to Family Facts" for whoever may add one (docs/protocol.md, "The family's own assistant") — read from the
+        // session as it is when the menu opens, since the owner can change who may add at any time.
+        var state = connection.Session.State;
+        var mayAddFact = FamilyFacts.MayAdd(state.Assistant?.Facts == true, state.IsOwner, FamilyFacts.Editors(state.Family));
         var actions = MessageMenu.Actions(
-            message, ConversationModel.MayEdit(bubble), inThread is not null, offersText: textHost is not null);
+            message, ConversationModel.MayEdit(bubble), inThread is not null, offersText: textHost is not null, mayAddFact);
         foreach (var action in actions)
         {
             switch (action)
@@ -2668,6 +2672,14 @@ public sealed partial class ChatsView : UserControl
                         Clipboard.SetContent(package);
                     };
                     menu.Items.Add(copy);
+                    break;
+                }
+                case MessageAction.AddToFacts:
+                {
+                    // The message's words in Add, cut to what one fact holds, to edit before anything is saved.
+                    var fact = new MenuFlyoutItem { Text = say.Get("Add to Family Facts") };
+                    fact.Click += (_, _) => _ = AddToFactsAsync(message.Body);
+                    menu.Items.Add(fact);
                     break;
                 }
                 case MessageAction.ViewThread:
@@ -6647,6 +6659,28 @@ public sealed partial class ChatsView : UserControl
         {
             // The type only: never the text of anybody's recording.
             Diagnostics.Write($"asking for a recording's text: {e.GetType().Name}");
+        }
+    }
+
+    /// <summary>
+    /// "Add to Family Facts": Add, opened with the message's words — the dialog the Family Facts card opens, and the
+    /// consent question first for a member who has not agreed (<see cref="FactDialogs.AddAsync"/>).
+    /// </summary>
+    /// <remarks>Never logged: the words are somebody's message.</remarks>
+    private async Task AddToFactsAsync(string body)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+        try
+        {
+            await FactDialogs.AddAsync(XamlRoot, services, connection, FamilyFacts.Prefill(body), DrawConsentBar);
+        }
+        catch (Exception e)
+        {
+            // Another dialog already open, most likely: nothing was asked, so nothing was sent.
+            Diagnostics.Write($"adding a fact from a message: {e.GetType().Name}");
         }
     }
 

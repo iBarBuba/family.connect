@@ -16,6 +16,9 @@ internal sealed class Server : HttpMessageHandler
 
     public List<string> Asked { get; } = [];
 
+    /// <summary>Every request as "METHOD path", in order — for endpoints that differ only by method.</summary>
+    public List<string> Calls { get; } = [];
+
     /// <summary>Every request body that carried one, in order.</summary>
     public List<string> Bodies { get; } = [];
 
@@ -53,6 +56,7 @@ internal sealed class Server : HttpMessageHandler
     {
         var path = request.RequestUri!.PathAndQuery;
         Asked.Add(path);
+        Calls.Add($"{request.Method} {path}");
         if (request.Content is { } body)
         {
             Bodies.Add(await body.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
