@@ -428,6 +428,46 @@
       "sr": "Ова породица је искористила квоту асистента за овај месец. Обнавља се %1$@.",
       "sr-Latn": "Ova porodica je iskoristila kvotu asistenta za ovaj mesec. Obnavlja se %1$@.",
       "zh-Hans": "此家庭本月的助手额度已用完。将于 %1$@ 重置。"
+    },
+    "Open file": {
+      "de": "Datei öffnen",
+      "es": "Abrir archivo",
+      "fr": "Ouvrir le fichier",
+      "ja": "ファイルを開く",
+      "ru": "Открыть файл",
+      "sr": "Отвори датотеку",
+      "sr-Latn": "Otvori datoteku",
+      "zh-Hans": "打开文件"
+    },
+    "Saved": {
+      "de": "Gesichert",
+      "es": "Guardado",
+      "fr": "Enregistré",
+      "ja": "保存しました",
+      "ru": "Сохранено",
+      "sr": "Сачувано",
+      "sr-Latn": "Sačuvano",
+      "zh-Hans": "已保存"
+    },
+    "Show in Files": {
+      "de": "In Dateien anzeigen",
+      "es": "Mostrar en Archivos",
+      "fr": "Afficher dans Fichiers",
+      "ja": "ファイルで表示",
+      "ru": "Показать в «Файлах»",
+      "sr": "Прикажи у Датотекама",
+      "sr-Latn": "Prikaži u Datotekama",
+      "zh-Hans": "在“文件”中显示"
+    },
+    "Couldn't open that file.": {
+      "de": "Diese Datei konnte nicht geöffnet werden.",
+      "es": "No se pudo abrir ese archivo.",
+      "fr": "Impossible d’ouvrir ce fichier.",
+      "ja": "このファイルを開けませんでした。",
+      "ru": "Не удалось открыть этот файл.",
+      "sr": "Та датотека није отворена.",
+      "sr-Latn": "Ta datoteka nije otvorena.",
+      "zh-Hans": "无法打开该文件。"
     }
   }
 }

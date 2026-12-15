@@ -28,7 +28,10 @@ pub trait MessageActions {
     fn react(&self, message_id: i64, emoji: &str);
     fn show_text(&self, message_id: i64);
     fn playback_speed(&self, message_id: i64);
-    fn save(&self, message_id: i64);
+    /// Save… one of the message's attachments (#186).
+    fn save(&self, message_id: i64, attachment_id: i64);
+    /// Open file: one of the message's files, in its app (#186).
+    fn open_file(&self, message_id: i64, attachment_id: i64);
     fn open_full_screen(&self, message_id: i64);
     fn copy(&self, message_id: i64);
     /// "Add to Family Facts": the Add dialog, the message's words in it (`family::facts::add`).
@@ -68,6 +71,17 @@ fn dispatch(spec: ActionSpec, surface: &dyn MessageActions, parameter: Option<&g
         }
         return;
     }
+    // The attachment doors name WHICH of the message's attachments (#186).
+    if spec == actions::MESSAGE_SAVE || spec == actions::MESSAGE_OPEN_FILE {
+        if let Some((id, attachment)) = parameter.and_then(|p| p.get::<(i64, i64)>()) {
+            if spec == actions::MESSAGE_SAVE {
+                surface.save(id, attachment);
+            } else {
+                surface.open_file(id, attachment);
+            }
+        }
+        return;
+    }
     let Some(id) = parameter.and_then(|p| p.get::<i64>()) else {
         return;
     };
@@ -75,7 +89,6 @@ fn dispatch(spec: ActionSpec, surface: &dyn MessageActions, parameter: Option<&g
         n if n == actions::MESSAGE_REPLY.name => surface.reply(id),
         n if n == actions::MESSAGE_SHOW_TEXT.name => surface.show_text(id),
         n if n == actions::MESSAGE_PLAYBACK_SPEED.name => surface.playback_speed(id),
-        n if n == actions::MESSAGE_SAVE.name => surface.save(id),
         n if n == actions::MESSAGE_OPEN_FULL_SCREEN.name => surface.open_full_screen(id),
         n if n == actions::MESSAGE_COPY.name => surface.copy(id),
         n if n == actions::MESSAGE_ADD_TO_FACTS.name => surface.add_to_facts(id),
@@ -113,6 +126,43 @@ pub struct MenuFacts {
     /// Drawn as "Hidden — blocked member" (from a blocked sender, not revealed here): Safety only.
     pub hidden: bool,
     pub safety: Safety,
+}
+
+/// An attachment door (Save…, Open file) for `choices` of message `id`: one item for one, a submenu
+/// of them — a file by its own name, anything else by its numbered kind — for several (#186).
+fn attachment_item(
+    menu: &gio::Menu,
+    label: &str,
+    prefix: &str,
+    spec: ActionSpec,
+    id: i64,
+    choices: &[fc_logic::attachment_files::AttachmentChoice],
+) {
+    let target = |attachment: i64| {
+        let entry = gio::MenuItem::new(None, None);
+        entry.set_action_and_target_value(
+            Some(&format!("{prefix}.{}", spec.name)),
+            Some(&(id, attachment).to_variant()),
+        );
+        entry
+    };
+    match choices {
+        [] => {}
+        [only] => {
+            let entry = target(only.attachment.id);
+            entry.set_label(Some(label));
+            menu.append_item(&entry);
+        }
+        several => {
+            let list = gio::Menu::new();
+            for choice in several {
+                let entry = target(choice.attachment.id);
+                entry.set_label(Some(&choice.label));
+                list.append_item(&entry);
+            }
+            menu.append_submenu(Some(label), &list);
+        }
+    }
 }
 
 fn item(label: &str, prefix: &str, spec: ActionSpec, id: i64) -> gio::MenuItem {
@@ -192,7 +242,28 @@ pub fn popup(facts: &MenuFacts, prefix: &str, anchor: &gtk::Widget, x: f64, y: f
                     id,
                 ))
             }
-            MessageAction::Save => Some(item(say.get("Save…"), prefix, actions::MESSAGE_SAVE, id)),
+            MessageAction::Save => {
+                attachment_item(
+                    &main,
+                    say.get("Save…"),
+                    prefix,
+                    actions::MESSAGE_SAVE,
+                    id,
+                    &fc_logic::attachment_files::choices(message.media(), say.as_ref()),
+                );
+                None
+            }
+            MessageAction::OpenFile => {
+                attachment_item(
+                    &main,
+                    say.get("Open file"),
+                    prefix,
+                    actions::MESSAGE_OPEN_FILE,
+                    id,
+                    &fc_logic::attachment_files::files(message.media(), say.as_ref()),
+                );
+                None
+            }
             MessageAction::OpenFullScreen => Some(item(
                 say.get("Open Full Screen"),
                 prefix,

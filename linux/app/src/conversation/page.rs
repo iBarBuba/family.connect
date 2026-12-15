@@ -201,8 +201,11 @@ impl ConversationPage {
                 .margin_end(fc_logic::composer_row::conversation_column::PANE_INSET as i32)
                 .build();
             column.append(&clamp);
+            // "Saved" and what an attachment door could not do, over the conversation (#186).
+            let toasts = adw::ToastOverlay::new();
+            toasts.set_child(Some(&column));
             let root = gtk::Overlay::new();
-            root.set_child(Some(&column));
+            root.set_child(Some(&toasts));
             ConversationPage {
                 chat_id,
                 shell: Rc::clone(shell),
@@ -1501,9 +1504,22 @@ impl MessageActions for ConversationPage {
         crate::composer::integration::next_voice_speed(&self.shell);
     }
 
-    fn save(&self, message_id: i64) {
-        if let Some(message) = self.message(message_id) {
-            safety::save_attachment(&self.root, &message);
+    fn save(&self, message_id: i64, attachment_id: i64) {
+        if let Some(message) = self.message(message_id)
+            && let Some(attachment) = message.media().iter().find(|a| a.id == attachment_id)
+        {
+            // Said over the conversation: the timeline sits inside its toasts.
+            let anchor = self.timeline.widget().clone().upcast::<gtk::Widget>();
+            crate::attachments::saving::save_from(&anchor, &message, attachment);
+        }
+    }
+
+    fn open_file(&self, message_id: i64, attachment_id: i64) {
+        if let Some(message) = self.message(message_id)
+            && let Some(attachment) = message.media().iter().find(|a| a.id == attachment_id)
+        {
+            let anchor = self.timeline.widget().clone().upcast::<gtk::Widget>();
+            crate::attachments::saving::open_from(&anchor, attachment);
         }
     }
 
