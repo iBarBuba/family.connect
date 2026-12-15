@@ -38,7 +38,7 @@ class AttachmentViewerToolbarTest {
         val close = compose.onNodeWithContentDescription("Close").fetchSemanticsNode().boundsInRoot
         val share = compose.onNodeWithContentDescription("Share").fetchSemanticsNode().boundsInRoot
         val copy = compose.onNodeWithContentDescription("Copy image").fetchSemanticsNode().boundsInRoot
-        val save = compose.onNodeWithContentDescription("Save to gallery").fetchSemanticsNode().boundsInRoot
+        val save = compose.onNodeWithContentDescription("Save").fetchSemanticsNode().boundsInRoot
         val counter = compose.onNodeWithText("2 of 5").fetchSemanticsNode().boundsInRoot
         assertThat(counter.center.x).isWithin(1f).of((close.center.x + share.center.x) / 2)
         assertThat(counter.left).isGreaterThan(copy.right)
@@ -109,6 +109,7 @@ class AttachmentViewerToolbarTest {
                     counter = label,
                     copyAvailability = availability,
                     transferring = false,
+                    offersGallery = true,
                     onCopy = {},
                     onShare = onShare,
                     onSave = {},

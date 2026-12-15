@@ -154,6 +154,9 @@
     <string name="s_save">Сачувај</string>
     <string name="s_save_anyway">Ипак сачувај</string>
     <string name="s_save_to_gallery">Сачувај у галерију</string>
+    <string name="s_save_to">Сачувај у…</string>
+    <string name="s_open_with">Отвори помоћу…</string>
+    <string name="s_saving">Чување…</string>
     <string name="s_scroll_to_newest">Иди на најновије</string>
     <string name="s_send">Пошаљи</string>
     <string name="s_sending">Шаље се</string>
@@ -219,6 +222,7 @@
     <string name="s_copied">Копирано</string>
     <string name="s_password_changed">Лозинка је промењена</string>
     <string name="s_saved_to_gallery">Сачувано у галерију</string>
+    <string name="s_saved">Сачувано</string>
     <string name="s_edited">измењено</string>
     <string name="s_leave_family_explanation">Изгубићеш приступ породичном разговору и својим личним разговорима. Историја остаје на серверу и враћа се ако се поново придружиш.</string>
     <string name="s_link_previews_explanation">Приказује преглед испод линкова у порукама. Да би се направио, од сајта се траже наслов и слика — тако тај сајт види захтев са овог уређаја.</string>

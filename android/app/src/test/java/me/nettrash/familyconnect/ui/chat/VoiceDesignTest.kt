@@ -54,6 +54,7 @@ import me.nettrash.familyconnect.data.db.MessageStatus
 import me.nettrash.familyconnect.data.net.dto.AttachmentDto
 import me.nettrash.familyconnect.testutil.pixelsOf
 import me.nettrash.familyconnect.ui.components.VoiceBubbleRules
+import me.nettrash.familyconnect.util.AttachmentSaving
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -145,7 +146,8 @@ class VoiceDesignTest {
         assertThat(RecordingMenu.kindOf(message(listOf(voice), body = "for grandma"))).isNull()
         // No Share on a recording (the design, and iOS); every other message keeps it.
         assertThat(RecordingMenu.offersShare(RecordingMenu.Kind.VOICE)).isFalse()
-        assertThat(RecordingMenu.offersShare(RecordingMenu.Kind.VIDEO)).isFalse()
+        // A video message has Share (#138): its full-screen viewer always did.
+        assertThat(RecordingMenu.offersShare(RecordingMenu.Kind.VIDEO)).isTrue()
         assertThat(RecordingMenu.offersShare(null)).isTrue()
         assertThat(RecordingMenu.offersSpeed(RecordingMenu.Kind.VOICE)).isTrue()
         assertThat(RecordingMenu.offersSpeed(RecordingMenu.Kind.VIDEO)).isFalse()
@@ -171,22 +173,20 @@ class VoiceDesignTest {
                 onClosePoll = {},
                 onCopy = {},
                 onShare = {},
-                onSave = {},
                 canEdit = canEditMessage(message(listOf(voice), senderId = 7), myUserId = 7),
                 canCopy = RecordingMenu.offersCopy(message(listOf(voice))),
-                canSave = true,
+                saveToChoices = listOf(AttachmentSaving.Choice(voice, "Audio")),
                 onShowText = TranscriptMenuAction(R.string.s_transcript_show) { shown++ },
                 playbackSpeed = speed,
                 onCyclePlaybackSpeed = {
                     stepped++
                     speed = "1.5×"
                 },
-                saveLabel = "Save",
             )
         }
         compose.onNodeWithText("Reply").assertExists()
         compose.onNodeWithText("Show text").performClick()
-        compose.onNodeWithText("Save").assertExists()
+        compose.onNodeWithText("Save to…").assertExists()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         compose.onNodeWithText("Edit").assertDoesNotExist()
         compose.onNodeWithText("Save to gallery").assertDoesNotExist()
@@ -201,8 +201,9 @@ class VoiceDesignTest {
     fun anOrdinaryMessagesMenuIsAsItWas() {
         compose.setContent {
             MessageContextMenu(
-                onReply = {}, onEdit = {}, onClosePoll = {}, onCopy = {}, onShare = {}, onSave = {},
-                canEdit = true, canCopy = true, canSave = true,
+                onReply = {}, onEdit = {}, onClosePoll = {}, onCopy = {}, onShare = {},
+                canEdit = true, canCopy = true,
+                galleryChoices = listOf(AttachmentSaving.Choice(photo, "Photo")),
             )
         }
         compose.onNodeWithText("Copy").assertExists()

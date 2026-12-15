@@ -96,6 +96,9 @@
     <string name="s_save">保存</string>
     <string name="s_save_anyway">それでも保存</string>
     <string name="s_save_to_gallery">ギャラリーに保存</string>
+    <string name="s_save_to">保存先を選択…</string>
+    <string name="s_open_with">アプリで開く…</string>
+    <string name="s_saving">保存中…</string>
     <string name="s_scroll_to_newest">最新へスクロール</string>
     <string name="s_send">送信</string>
     <string name="s_sending">送信中</string>
@@ -153,6 +156,7 @@
     <string name="s_copied">コピーしました</string>
     <string name="s_password_changed">パスワードを変更しました</string>
     <string name="s_saved_to_gallery">ギャラリーに保存しました</string>
+    <string name="s_saved">保存しました</string>
     <string name="s_edited">編集済み</string>
     <string name="s_leave_family_explanation">ファミリーチャットと個別チャットにアクセスできなくなります。履歴はサーバに残り、再参加すれば戻ります。</string>
     <string name="s_link_previews_explanation">メッセージ内のリンクの下にプレビューを表示します。作成時にリンク先へタイトルと画像を要求するため、そのサイトにはこの端末からのアクセスが記録されます。</string>

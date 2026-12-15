@@ -156,6 +156,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.then
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import me.nettrash.familyconnect.util.AttachmentSaving
 import me.nettrash.familyconnect.util.MemberMention
 import me.nettrash.familyconnect.data.net.dto.MentionsCodec
 import androidx.compose.material3.AssistChip
@@ -189,6 +190,12 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Forum
@@ -274,6 +281,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -625,6 +633,7 @@ fun ChatScreen(
     // click handlers and coroutines, which are not composable contexts.
     val copiedLabel = stringResource(R.string.s_copied)
     val savedToGalleryLabel = stringResource(R.string.s_saved_to_gallery)
+    val savedLabel = stringResource(R.string.s_saved)
     val preparingLabel = stringResource(R.string.s_preparing)
     val context = LocalContext.current
     // A failed block or report has no other surface: the menu has already
@@ -954,13 +963,19 @@ fun ChatScreen(
         }
     }
 
+    // Saving (#138, util/AttachmentSaving.kt). What a saved copy is called
+    // is the shared rule: a file keeps its name, anything else is named by
+    // its kind — in the reader's language — and when it was sent.
+    val resources = LocalResources.current
+    val kindWord: (AttachmentDto) -> String = { resources.getString(AttachmentSaving.kindWord(it)) }
+
     // Saving to the gallery. On 26–28 the write needs a permission first;
     // `pendingSave` holds what the user asked for across that prompt so the
     // grant continues the action instead of dropping it.
-    var pendingSave by remember { mutableStateOf<AttachmentDto?>(null) }
-    val runSave: (AttachmentDto) -> Unit = { attachment ->
+    var pendingSave by remember { mutableStateOf<Pair<AttachmentDto, String>?>(null) }
+    val runSave: (AttachmentDto, String) -> Unit = { attachment, name ->
         scope.launch {
-            when (viewModel.saveToGallery(context, attachment)) {
+            when (viewModel.saveToGallery(context, attachment, name)) {
                 GallerySaver.Result.SAVED ->
                     Toast.makeText(context, savedToGalleryLabel, Toast.LENGTH_SHORT).show()
                 GallerySaver.Result.NEEDS_PERMISSION ->
@@ -972,30 +987,35 @@ fun ChatScreen(
     val requestStorage = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val attachment = pendingSave
+        val save = pendingSave
         pendingSave = null
         when {
-            attachment == null -> Unit
-            granted -> runSave(attachment)
+            save == null -> Unit
+            granted -> runSave(save.first, save.second)
             else -> viewModel.reportSaveNeedsPermission()
         }
     }
-    // A voice message's Save is the system's own save screen — Android's "Save
-    // to Files" (#79): the person picks where, and that screen is the answer.
-    val saveVoice = rememberVoiceSave(
+    val saveToGallery: (AttachmentDto, String) -> Unit = { attachment, name ->
+        if (viewModel.savingNeedsPermission) {
+            pendingSave = attachment to name
+            requestStorage.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            runSave(attachment, name)
+        }
+    }
+    // Save to… is the system's own save screen — Android's "Save to Files"
+    // (#79 for a voice message, #138 for every kind): the person picks the
+    // folder, and the copy is confirmed once it is there.
+    val saveToDocument = rememberDocumentSave(
         onChosen = { attachment, destination ->
-            scope.launch { viewModel.saveToDocument(attachment, destination) }
+            scope.launch {
+                if (viewModel.saveToDocument(attachment, destination)) {
+                    Toast.makeText(context, savedLabel, Toast.LENGTH_SHORT).show()
+                }
+            }
         },
         onOrphaned = { destination -> scope.launch { viewModel.discardDocument(destination) } },
     )
-    val saveAttachment: (AttachmentDto) -> Unit = { attachment ->
-        if (viewModel.savingNeedsPermission) {
-            pendingSave = attachment
-            requestStorage.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        } else {
-            runSave(attachment)
-        }
-    }
 
     // Sharing an attachment: fetch the bytes if this device does not have
     // them, then hand the file to the chooser. A content:// Uri from
@@ -1015,16 +1035,17 @@ fun ChatScreen(
         }
     }
 
-    // Downloading a file and handing it to whatever app can read it.
+    // Downloading a file and handing it to an app that can read it: the
+    // default one on a tap, the system's chooser for "Open with…" (#138).
     // Failures land in the composer's strip, which is the one place this
     // screen already reports trouble with an attachment.
-    val openFile: (AttachmentDto) -> Unit = { attachment ->
+    val openFile: (AttachmentDto, Boolean) -> Unit = { attachment, choose ->
         scope.launch {
             // Say something immediately: a large PDF takes seconds, and a
             // tap that looks like nothing invites a second tap.
             viewModel.reportAttachmentBusy(preparingLabel)
             val file = viewModel.localFile(attachment)
-            val opened = file != null && openWithSystem(context, file, attachment.mime)
+            val opened = file != null && openWithSystem(context, file, attachment.mime, choose)
             if (opened) {
                 viewModel.clearMediaState()
             } else {
@@ -1032,6 +1053,18 @@ fun ChatScreen(
             }
         }
     }
+
+    // One attachment of a message, and what the menu or the viewer asked
+    // for it. [siblings] and [sentAt] are what its saved name is made of.
+    val actOn: (AttachmentDto, AttachmentSaving.Action, List<AttachmentDto>, Long) -> Unit =
+        { attachment, action, siblings, sentAt ->
+            val name = AttachmentSaving.fileName(attachment, siblings, sentAt, word = kindWord)
+            when (action) {
+                AttachmentSaving.Action.GALLERY -> saveToGallery(attachment, name)
+                AttachmentSaving.Action.SAVE_TO -> saveToDocument(attachment, name)
+                AttachmentSaving.Action.OPEN_WITH -> openFile(attachment, true)
+            }
+        }
 
     val haptics = LocalHapticFeedback.current
     // Every path that actually applies a toggle (chip tap, capsule pick,
@@ -1712,7 +1745,7 @@ fun ChatScreen(
                                                 // frame zero on black.
                                                 viewingSticker = attachment
                                             } else if (attachment.isFile) {
-                                                openFile(attachment)
+                                                openFile(attachment, false)
                                             } else {
                                                 // Built here, the one place the
                                                 // whole message is in scope: the
@@ -1723,6 +1756,7 @@ fun ChatScreen(
                                                 viewingAlbum = AttachmentAlbum.opening(
                                                     item.entity.attachmentList,
                                                     attachment,
+                                                    sentAt = item.entity.createdAt,
                                                 )
                                             }
                                         },
@@ -1833,9 +1867,11 @@ fun ChatScreen(
                         viewingAlbum = null
                         shareAttachment(attachment, "")
                     },
-                    onSave = { attachment ->
+                    onSave = { attachment, action ->
                         viewingAlbum = null
-                        saveAttachment(attachment)
+                        // The album holds every photo, video and GIF of the
+                        // message, so it numbers them as the message would.
+                        actOn(attachment, action, album.items, album.sentAt ?: System.currentTimeMillis())
                     },
                     onDismiss = { viewingAlbum = null },
                 )
@@ -2134,7 +2170,11 @@ fun ChatScreen(
             onOpenFullScreen = roundOf(target.item.entity)?.let { round ->
                 {
                     pickerTarget = null
-                    viewingAlbum = AttachmentAlbum.opening(target.item.entity.attachmentList, round)
+                    viewingAlbum = AttachmentAlbum.opening(
+                        target.item.entity.attachmentList,
+                        round,
+                        sentAt = target.item.entity.createdAt,
+                    )
                 }
             },
             onClosePoll = {
@@ -2159,19 +2199,17 @@ fun ChatScreen(
                     }
                 }
             },
-            onSave = {
-                val attachment = target.item.entity.attachment
+            onAttachmentAction = { attachment, action ->
+                val entity = target.item.entity
                 pickerTarget = null
-                when {
-                    attachment == null -> Unit
-                    attachment.isAudio -> saveVoice(attachment)
-                    else -> saveAttachment(attachment)
-                }
+                actOn(attachment, action, entity.attachmentList, entity.createdAt)
             },
             onShare = {
                 val entity = target.item.entity
                 val body = entity.body
-                val attachment = entity.attachment
+                // The first attachment with a file — never a location, which
+                // has none to hand over (#138); a location shares its words.
+                val attachment = AttachmentSaving.shareTarget(entity.attachmentList)
                 pickerTarget = null
                 if (attachment != null) {
                     shareAttachment(attachment, body)
@@ -2384,7 +2422,8 @@ internal fun ReactionPickerPopup(
     onClosePoll: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
-    onSave: () -> Unit,
+    /** Save to gallery, Save to… or Open with… one of the message's attachments (#138). */
+    onAttachmentAction: (AttachmentDto, AttachmentSaving.Action) -> Unit,
     onReport: () -> Unit,
     onToggleBlock: () -> Unit,
     /** Everybody the reader has blocked, for the Block/Unblock label. */
@@ -2417,7 +2456,15 @@ internal fun ReactionPickerPopup(
     val speed by (voiceSpeed?.speed ?: remember { kotlinx.coroutines.flow.MutableStateFlow(1f) })
         .collectAsStateWithLifecycle()
     val speedName = stringResource(VoiceBubbleRules.speedLabel(speed))
-    val voiceSaveLabel = stringResource(R.string.s_save)
+    // What each attachment action can take (#138): every attachment with a
+    // file — never a location — and the gallery only for photos, videos and
+    // GIFs, so a recording keeps its one Save to… (#79).
+    val resources = LocalResources.current
+    val attachments = entity.attachmentList
+    val kindWord: (AttachmentDto) -> String = { resources.getString(AttachmentSaving.kindWord(it)) }
+    val galleryChoices = AttachmentSaving.choices(attachments, AttachmentSaving.Action.GALLERY, kindWord)
+    val saveToChoices = AttachmentSaving.choices(attachments, AttachmentSaving.Action.SAVE_TO, kindWord)
+    val openWithChoices = AttachmentSaving.choices(attachments, AttachmentSaving.Action.OPEN_WITH, kindWord)
     val atWindowOrigin = remember {
         object : PopupPositionProvider {
             override fun calculatePosition(
@@ -2457,6 +2504,9 @@ internal fun ReactionPickerPopup(
     // left it on Safety does not reopen into Safety on another message,
     // one tap from Block.
     var onSafetyPage by remember { mutableStateOf(false) }
+    // Or the attachments one action can take, when there are several to
+    // choose from (#138) — measured the same way as Safety.
+    var choicesPage by remember { mutableStateOf<AttachmentSaving.Action?>(null) }
         val density = LocalDensity.current
         val margin = with(density) { 12.dp.roundToPx() }
         val gap = with(density) { 8.dp.roundToPx() }
@@ -2559,6 +2609,18 @@ internal fun ReactionPickerPopup(
                         onToggleBlock = { exitThen(onToggleBlock) },
                         modifier = Modifier.onSizeChanged { menuSize = it },
                     )
+                } else if (choicesPage != null) {
+                    val action = choicesPage ?: AttachmentSaving.Action.SAVE_TO
+                    MessageAttachmentChoicesMenu(
+                        choices = when (action) {
+                            AttachmentSaving.Action.GALLERY -> galleryChoices
+                            AttachmentSaving.Action.SAVE_TO -> saveToChoices
+                            AttachmentSaving.Action.OPEN_WITH -> openWithChoices
+                        },
+                        onBack = { choicesPage = null },
+                        onPick = { attachment -> exitThen { onAttachmentAction(attachment, action) } },
+                        modifier = Modifier.onSizeChanged { menuSize = it },
+                    )
                 } else {
                 MessageContextMenu(
                     onReply = { exitThen(onReply) },
@@ -2568,10 +2630,18 @@ internal fun ReactionPickerPopup(
                     onClosePoll = { exitThen(onClosePoll) },
                     onCopy = { exitThen(onCopy) },
                     onShare = { exitThen(onShare) },
-                    onSave = { exitThen(onSave) },
                     modifier = Modifier.onSizeChanged { menuSize = it },
-                    canSave = target.item.entity.attachment?.isFile == false,
-                    canShare = RecordingMenu.offersShare(recordingKind),
+                    galleryChoices = galleryChoices,
+                    saveToChoices = saveToChoices,
+                    openWithChoices = openWithChoices,
+                    onAttachmentAction = { attachment, action ->
+                        exitThen { onAttachmentAction(attachment, action) }
+                    },
+                    showChoices = { action -> choicesPage = action },
+                    // Words to share, or an attachment with a file: a
+                    // location on its own has neither (#138).
+                    canShare = RecordingMenu.offersShare(recordingKind) &&
+                        (entity.body.isNotEmpty() || AttachmentSaving.shareTarget(attachments) != null),
                     canReply = target.item.entity.serverId != null,
                     canViewThread = canViewThread,
                     // The reader's own, and never a sticker — the rule is
@@ -2622,9 +2692,6 @@ internal fun ReactionPickerPopup(
                     },
                     playbackSpeed = speedName.takeIf { RecordingMenu.offersSpeed(recordingKind) && voiceSpeed != null },
                     onCyclePlaybackSpeed = { voiceSpeed?.step() },
-                    // Any sound — a captioned voice note too — goes to the
-                    // system's save screen, never the gallery (onSave).
-                    saveLabel = if (target.item.entity.attachment?.isAudio == true) voiceSaveLabel else null,
                     onAddFact = onAddFact?.let { add -> { exitThen(add) } },
                 )
                 }
@@ -2730,7 +2797,6 @@ internal fun MessageContextMenu(
     onClosePoll: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
-    onSave: () -> Unit,
     modifier: Modifier = Modifier,
     onViewThread: () -> Unit = {},
     /** A video message's "Open full screen" (#79, S5.4); null — no row — on anything else. */
@@ -2748,9 +2814,18 @@ internal fun MessageContextMenu(
     canClosePoll: Boolean = false,
     /** A photo sent without a caption has nothing to copy. */
     canCopy: Boolean = true,
-    /** Photos and videos only — what the gallery will take. */
-    canSave: Boolean = false,
-    /** Every message but a recording ([RecordingMenu.offersShare]). */
+    /**
+     * The attachments "Save to gallery", "Save to…" and "Open with…" can
+     * each take (#138, [AttachmentSaving.choices]); an empty list — no row —
+     * where none can. One is acted on straight away; several open a page
+     * that lists them ([showChoices]).
+     */
+    galleryChoices: List<AttachmentSaving.Choice> = emptyList(),
+    saveToChoices: List<AttachmentSaving.Choice> = emptyList(),
+    openWithChoices: List<AttachmentSaving.Choice> = emptyList(),
+    onAttachmentAction: (AttachmentDto, AttachmentSaving.Action) -> Unit = { _, _ -> },
+    showChoices: (AttachmentSaving.Action) -> Unit = {},
+    /** Not a voice message ([RecordingMenu.offersShare]), and something to share. */
     canShare: Boolean = true,
     /**
      * Somebody else's message, so it can be reported and its sender
@@ -2766,8 +2841,6 @@ internal fun MessageContextMenu(
     playbackSpeed: String? = null,
     /** Steps the speed 1× → 1.5× → 2× and leaves the menu open, so the new value is seen. */
     onCyclePlaybackSpeed: () -> Unit = {},
-    /** What Save is called: "Save to gallery" for a picture, "Save" for a voice message. */
-    saveLabel: String? = null,
     /**
      * "Add to family facts" (docs/protocol.md, "The family's own
      * assistant"); null — no row — for a member who may not add, and on a
@@ -2844,13 +2917,33 @@ internal fun MessageContextMenu(
                     onClick = onAddFact,
                 )
             }
-            if (canSave) {
+            // One row per action, for whichever attachments it can take
+            // (#138): one is acted on, several are listed to pick from.
+            fun choose(action: AttachmentSaving.Action, choices: List<AttachmentSaving.Choice>) {
+                val only = choices.singleOrNull()
+                if (only != null) onAttachmentAction(only.attachment, action) else showChoices(action)
+            }
+            if (galleryChoices.isNotEmpty()) {
                 // Android's chooser cannot do this on its own, unlike
                 // iOS's share sheet — hence a row of its own here.
                 MessageContextMenuItem(
-                    label = saveLabel ?: stringResource(R.string.s_save_to_gallery),
+                    label = stringResource(R.string.s_save_to_gallery),
                     icon = Icons.Outlined.Download,
-                    onClick = onSave,
+                    onClick = { choose(AttachmentSaving.Action.GALLERY, galleryChoices) },
+                )
+            }
+            if (saveToChoices.isNotEmpty()) {
+                MessageContextMenuItem(
+                    label = stringResource(R.string.s_save_to),
+                    icon = Icons.Outlined.Folder,
+                    onClick = { choose(AttachmentSaving.Action.SAVE_TO, saveToChoices) },
+                )
+            }
+            if (openWithChoices.isNotEmpty()) {
+                MessageContextMenuItem(
+                    label = stringResource(R.string.s_open_with),
+                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                    onClick = { choose(AttachmentSaving.Action.OPEN_WITH, openWithChoices) },
                 )
             }
             // After Save, as iOS, Windows and the web order a video
@@ -2880,6 +2973,49 @@ internal fun MessageContextMenu(
                     label = stringResource(R.string.s_safety),
                     icon = Icons.Outlined.Shield,
                     onClick = showSafety,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The attachments one action can take, when a message has several (#138):
+ * the way back first, as on the Safety page, then one row each — a file by
+ * its own name, anything else by its kind and number
+ * ([AttachmentSaving.choices]).
+ */
+@Composable
+internal fun MessageAttachmentChoicesMenu(
+    choices: List<AttachmentSaving.Choice>,
+    onBack: () -> Unit,
+    onPick: (AttachmentDto) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        modifier = modifier.width(IntrinsicSize.Max),
+    ) {
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            MessageContextMenuItem(
+                label = stringResource(R.string.s_back),
+                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                onClick = onBack,
+            )
+            choices.forEach { choice ->
+                val attachment = choice.attachment
+                MessageContextMenuItem(
+                    label = choice.label,
+                    icon = when {
+                        attachment.isFile -> Icons.AutoMirrored.Outlined.InsertDriveFile
+                        attachment.isAudio -> Icons.Outlined.Mic
+                        attachment.isVideo -> Icons.Outlined.Videocam
+                        else -> Icons.Outlined.Image
+                    },
+                    onClick = { onPick(attachment) },
                 )
             }
         }
@@ -7297,7 +7433,9 @@ internal fun InputBar(
 }
 
 /**
- * Hand a downloaded attachment to whatever app can read it.
+ * Hand a downloaded attachment to whatever app can read it — the default
+ * one, or with [choose] the system's chooser ("Open with…", #138), which
+ * asks every time even where a default is set.
  *
  * The Uri comes from FileProvider: a `file://` one has thrown
  * FileUriExposedException since Android 7, and the grant here is scoped to
@@ -7305,16 +7443,21 @@ internal fun InputBar(
  * nothing on the device can open the type — the caller says so rather than
  * letting the tap do nothing.
  */
-private fun openWithSystem(context: Context, file: File, mime: String): Boolean {
+internal fun openWithSystem(context: Context, file: File, mime: String, choose: Boolean = false): Boolean {
     val uri = runCatching {
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }.getOrNull() ?: return false
 
-    val intent = Intent(Intent.ACTION_VIEW).apply {
+    val view = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, mime.ifEmpty { "*/*" })
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+    // The chooser shows apps whatever is installed, so ask first whether
+    // anything can take it at all: an empty chooser is a tap that did
+    // nothing, and the caller has a message for that.
+    if (choose && view.resolveActivity(context.packageManager) == null) return false
+    val intent = if (choose) Intent.createChooser(view, null) else view
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return runCatching { context.startActivity(intent); true }.getOrDefault(false)
 }
 
@@ -7388,26 +7531,27 @@ private fun ComposerSurface(content: @Composable () -> Unit) {
 }
 
 /**
- * A voice message's Save through the system's save screen (#79), as one
- * function to call with the message's recording.
+ * Save to… through the system's save screen — a voice message's Save
+ * (#79), and every attachment's (#138) — as one function to call with the
+ * attachment and the name the screen should suggest.
  *
- * The recording being saved is kept in SAVED state, not plain `remember`:
+ * The attachment being saved is kept in SAVED state, not plain `remember`:
  * MainActivity declares no configChanges, so a rotation or a theme change
  * while the save screen is up recreates this screen, and a plain `remember`
- * forgot which recording it was — leaving the document the save screen had
+ * forgot which attachment it was — leaving the document the save screen had
  * just created as an empty file. [onOrphaned] is handed any document that
- * arrives with no recording to put in it, so that cannot be left behind
+ * arrives with no attachment to put in it, so that cannot be left behind
  * either.
  */
 @Composable
-internal fun rememberVoiceSave(
+internal fun rememberDocumentSave(
     onChosen: (AttachmentDto, Uri) -> Unit,
     onOrphaned: (Uri) -> Unit,
-): (AttachmentDto) -> Unit {
+): (AttachmentDto, String) -> Unit {
     var pending by rememberSaveable(stateSaver = PendingAttachmentSaver) {
         mutableStateOf<AttachmentDto?>(null)
     }
-    val launcher = rememberLauncherForActivityResult(CreateSoundDocument) { destination ->
+    val launcher = rememberLauncherForActivityResult(CreateTypedDocument) { destination ->
         val attachment = pending
         pending = null
         when {
@@ -7416,10 +7560,10 @@ internal fun rememberVoiceSave(
             else -> onOrphaned(destination)
         }
     }
-    return { attachment ->
+    return { attachment, name ->
         pending = attachment
         runCatching {
-            launcher.launch(attachment.mime to (attachment.name ?: attachment.fallbackFileName))
+            launcher.launch(attachment.mime to name)
         }.onFailure { pending = null }
     }
 }
@@ -7432,15 +7576,15 @@ internal val PendingAttachmentSaver: androidx.compose.runtime.saveable.Saver<Att
     )
 
 /**
- * ACTION_CREATE_DOCUMENT for a sound file of a given type and name — the
- * stock CreateDocument contract fixes its type when it is made, and a voice
- * message may be AAC, MP3 or Ogg.
+ * ACTION_CREATE_DOCUMENT for a file of a given type and name — the stock
+ * CreateDocument contract fixes its type when it is made, and one save
+ * screen serves a voice message's AAC, a photo's JPEG and a file's PDF.
  */
-private object CreateSoundDocument : androidx.activity.result.contract.ActivityResultContract<Pair<String, String>, Uri?>() {
+private object CreateTypedDocument : androidx.activity.result.contract.ActivityResultContract<Pair<String, String>, Uri?>() {
     override fun createIntent(context: Context, input: Pair<String, String>): Intent =
         Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(input.first.ifEmpty { "audio/*" })
+            .setType(input.first.ifEmpty { "application/octet-stream" })
             .putExtra(Intent.EXTRA_TITLE, input.second)
 
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? =

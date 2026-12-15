@@ -98,6 +98,9 @@
     <string name="s_save">Guardar</string>
     <string name="s_save_anyway">Guardar igualmente</string>
     <string name="s_save_to_gallery">Guardar en la galería</string>
+    <string name="s_save_to">Guardar en…</string>
+    <string name="s_open_with">Abrir con…</string>
+    <string name="s_saving">Guardando…</string>
     <string name="s_scroll_to_newest">Ir al más reciente</string>
     <string name="s_send">Enviar</string>
     <string name="s_sending">Enviando</string>
@@ -155,6 +158,7 @@
     <string name="s_copied">Copiado</string>
     <string name="s_password_changed">Contraseña cambiada</string>
     <string name="s_saved_to_gallery">Guardado en la galería</string>
+    <string name="s_saved">Guardado</string>
     <string name="s_edited">editado</string>
     <string name="s_leave_family_explanation">Perderás el acceso al chat familiar y a tus chats directos. El historial se queda en el servidor y vuelve si te unes de nuevo.</string>
     <string name="s_link_previews_explanation">Muestra una vista previa bajo los enlaces. Para crearla se pide al sitio enlazado su título e imagen, así que ese sitio verá una petición desde este dispositivo.</string>

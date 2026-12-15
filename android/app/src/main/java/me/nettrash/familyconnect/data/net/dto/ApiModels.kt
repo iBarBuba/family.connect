@@ -839,34 +839,15 @@ data class AttachmentDto(
      *
      * The EXTENSION is the part that matters: it is what the gallery, the
      * share target and the receiving app all read to decide what they have
-     * been handed. Mirrors iOS's ChatSyncCoordinator.fallbackName.
+     * been handed. Mirrors iOS's ChatSyncCoordinator.fallbackName. This is
+     * the CACHE's name; what a saved copy is called is
+     * [me.nettrash.familyconnect.util.AttachmentSaving.fileName].
      */
     val fallbackFileName: String
         get() {
-            val ext = when (mime) {
-                "image/jpeg" -> "jpg"
-                "image/png" -> "png"
-                "image/heic" -> "heic"
-                "image/heif" -> "heif"
-                // A sticker saved or shared keeps its own type: the extension
-                // is what tells the receiving app it may be animated.
-                "image/webp" -> "webp"
-                "video/mp4" -> "mp4"
-                "video/quicktime" -> "mov"
-                // A voice note saved or shared is a sound file, named as one
-                // (#79) — not "photo-34.jpg" with sound inside.
-                "audio/mp4", "audio/x-m4a", "audio/m4a" -> "m4a"
-                "audio/mpeg" -> "mp3"
-                "audio/ogg" -> "ogg"
-                "audio/aac" -> "aac"
-                "audio/wav", "audio/x-wav" -> "wav"
-                "audio/flac" -> "flac"
-                else -> when {
-                    isVideo -> "mp4"
-                    isAudio -> "m4a"
-                    else -> "jpg"
-                }
-            }
+            // The one table (#138): every type the server accepts, so a
+            // WebP sticker is never cached or shared as ".jpg".
+            val ext = me.nettrash.familyconnect.util.AttachmentSaving.fileExtension(this)
             val stem = when {
                 isVideo -> "video"
                 isAudio -> "voice"

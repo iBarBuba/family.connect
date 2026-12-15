@@ -229,6 +229,9 @@
     <string name="s_save">Save</string>
     <string name="s_save_anyway">Save anyway</string>
     <string name="s_save_to_gallery">Save to gallery</string>
+    <string name="s_save_to">Save to…</string>
+    <string name="s_open_with">Open with…</string>
+    <string name="s_saving">Saving…</string>
     <string name="s_scroll_to_newest">Scroll to newest</string>
     <string name="s_send">Send</string>
     <string name="s_sending">Sending</string>
@@ -293,6 +296,7 @@
     <string name="s_copied">Copied</string>
     <string name="s_password_changed">Password changed</string>
     <string name="s_saved_to_gallery">Saved to gallery</string>
+    <string name="s_saved">Saved</string>
     <string name="s_edited">edited</string>
     <string name="e_leave_failed">Couldn\'t leave right now. Try again.</string>
     <string name="s_leave_family_explanation_owner">%1$s becomes the owner. You\'ll lose access to the family chat and your direct chats; your history returns if you rejoin.</string>

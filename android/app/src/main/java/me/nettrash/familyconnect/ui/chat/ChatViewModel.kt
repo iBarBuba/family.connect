@@ -120,6 +120,7 @@ import me.nettrash.familyconnect.data.repo.ChatRepository
 import android.content.Context
 import me.nettrash.familyconnect.data.repo.AssistantFailure
 import me.nettrash.familyconnect.data.repo.AttachmentRepository
+import me.nettrash.familyconnect.data.repo.DocumentSaver
 import me.nettrash.familyconnect.data.repo.GallerySaver
 import me.nettrash.familyconnect.data.repo.VoiceRecorder
 import me.nettrash.familyconnect.data.repo.Waveform
@@ -3560,13 +3561,18 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * Download if needed, then copy into the phone's gallery.
+     * Download if needed, then copy into the phone's gallery, as
+     * [displayName] ([me.nettrash.familyconnect.util.AttachmentSaving.fileName]).
      *
      * Android's chooser has no save-to-gallery action of its own (iOS's
      * share sheet does), so this is the only route to it.
      */
-    suspend fun saveToGallery(context: Context, attachment: AttachmentDto): GallerySaver.Result {
-        _mediaState.value = MediaSendState.Working("Saving…")
+    suspend fun saveToGallery(
+        context: Context,
+        attachment: AttachmentDto,
+        displayName: String,
+    ): GallerySaver.Result {
+        _mediaState.value = MediaSendState.Working(appContext.getString(R.string.s_saving))
         val file = attachments.fileFor(attachment)
         if (file == null) {
             _mediaState.value = MediaSendState.Failed(appContext.getString(R.string.e_download_to_save_failed))
@@ -3576,7 +3582,7 @@ class ChatViewModel @Inject constructor(
             context = context,
             file = file,
             mime = attachment.mime,
-            displayName = attachment.name ?: attachment.fallbackFileName,
+            displayName = displayName,
             isVideo = attachment.isVideo,
         )
         _mediaState.value = when (result) {
@@ -3588,29 +3594,23 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * A voice message's Save (#79): download if needed, then copy into the
-     * document the person just created through the system's own save screen
-     * (ACTION_CREATE_DOCUMENT) — Android's "Save to Files". That screen is
-     * the confirmation; a failure says so in the strip. True when saved.
+     * Save to… (#79 for a voice message, #138 for every kind): download if
+     * needed, then copy into the document the person just created through
+     * the system's own save screen (ACTION_CREATE_DOCUMENT) — Android's
+     * "Save to Files". A failure says so in the strip; true when saved, for
+     * the screen to confirm.
      */
     suspend fun saveToDocument(attachment: AttachmentDto, destination: Uri): Boolean {
-        _mediaState.value = MediaSendState.Working(appContext.getString(R.string.s_preparing))
+        _mediaState.value = MediaSendState.Working(appContext.getString(R.string.s_saving))
         val file = attachments.fileFor(attachment)
         if (file == null) {
             // The save screen has already made the document: an empty file
-            // with the recording's name must not be left where it was saved.
+            // with the attachment's name must not be left where it was saved.
             discardDocument(destination)
             _mediaState.value = MediaSendState.Failed(appContext.getString(R.string.e_download_to_save_failed))
             return false
         }
-        val copied = withContext(Dispatchers.IO) {
-            runCatching {
-                appContext.contentResolver.openOutputStream(destination, "w")?.use { output ->
-                    file.inputStream().use { input -> input.copyTo(output) }
-                } != null
-            }.getOrDefault(false)
-        }
-        if (!copied) discardDocument(destination)
+        val copied = DocumentSaver.copy(appContext.contentResolver, file, destination)
         _mediaState.value = if (copied) {
             MediaSendState.Idle
         } else {
@@ -3621,19 +3621,10 @@ class ChatViewModel @Inject constructor(
 
     /**
      * Remove a document the system's save screen made but nothing was put
-     * in — a failed Save, or one whose recording was lost. Best effort: a
-     * provider that refuses keeps it, and there is nothing more to say.
+     * in — a failed Save, or one whose attachment was lost.
      */
     suspend fun discardDocument(destination: Uri) {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                if (destination.scheme == android.content.ContentResolver.SCHEME_FILE) {
-                    destination.path?.let { File(it).delete() }
-                } else {
-                    android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, destination)
-                }
-            }
-        }
+        DocumentSaver.discard(appContext.contentResolver, destination)
     }
 
     /** The user declined (or the system refused) the storage permission. */

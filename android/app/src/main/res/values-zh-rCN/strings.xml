@@ -96,6 +96,9 @@
     <string name="s_save">保存</string>
     <string name="s_save_anyway">仍然保存</string>
     <string name="s_save_to_gallery">保存到相册</string>
+    <string name="s_save_to">保存到…</string>
+    <string name="s_open_with">打开方式…</string>
+    <string name="s_saving">正在保存…</string>
     <string name="s_scroll_to_newest">滚动到最新</string>
     <string name="s_send">发送</string>
     <string name="s_sending">发送中</string>
@@ -153,6 +156,7 @@
     <string name="s_copied">已拷贝</string>
     <string name="s_password_changed">密码已更改</string>
     <string name="s_saved_to_gallery">已保存到相册</string>
+    <string name="s_saved">已保存</string>
     <string name="s_edited">已编辑</string>
     <string name="s_leave_family_explanation">你将失去家庭对话和单独对话的访问权限。历史记录保留在服务器上，重新加入后会回来。</string>
     <string name="s_link_previews_explanation">在消息中的链接下方显示预览。生成预览需要向该网站请求标题和图片，因此该网站会看到来自本设备的请求。</string>

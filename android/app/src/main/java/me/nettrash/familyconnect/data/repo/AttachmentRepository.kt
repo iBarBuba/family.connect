@@ -64,6 +64,7 @@ import me.nettrash.familyconnect.data.net.ConnectivityObserver
 import me.nettrash.familyconnect.data.net.dto.AttachmentDto
 import me.nettrash.familyconnect.data.settings.SettingsRepository
 import me.nettrash.familyconnect.di.AppScope
+import me.nettrash.familyconnect.util.AttachmentSaving
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -591,15 +592,7 @@ class AttachmentRepository @Inject constructor(
      * filesystem, where a name with a slash in it silently becomes a path
      * and a leading dot hides the file from every app it is handed to.
      */
-    fun safeFileName(name: String): String {
-        val cleaned = name
-            .replace('/', '_')
-            .replace('\\', '_')
-            .replace(':', '_')
-            .trim()
-            .trimStart('.')
-        return cleaned.ifEmpty { "file" }.take(255)
-    }
+    fun safeFileName(name: String): String = AttachmentSaving.safeFileName(name)
 
     private fun fileFor(key: Key): File {
         val suffix = if (key.preview) "-preview" else ""

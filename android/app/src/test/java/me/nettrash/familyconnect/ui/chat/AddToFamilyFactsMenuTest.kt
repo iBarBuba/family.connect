@@ -65,7 +65,7 @@ class AddToFamilyFactsMenuTest {
                     onClosePoll = {},
                     onCopy = {},
                     onShare = {},
-                    onSave = {},
+                    onAttachmentAction = { _, _ -> },
                     onReport = {},
                     onToggleBlock = {},
                     blockedUserIds = emptySet(),

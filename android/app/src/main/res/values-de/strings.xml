@@ -97,6 +97,9 @@
     <string name="s_save">Sichern</string>
     <string name="s_save_anyway">Trotzdem sichern</string>
     <string name="s_save_to_gallery">In Galerie sichern</string>
+    <string name="s_save_to">Sichern unter…</string>
+    <string name="s_open_with">Öffnen mit…</string>
+    <string name="s_saving">Wird gesichert…</string>
     <string name="s_scroll_to_newest">Zum Neuesten springen</string>
     <string name="s_send">Senden</string>
     <string name="s_sending">Wird gesendet</string>
@@ -154,6 +157,7 @@
     <string name="s_copied">Kopiert</string>
     <string name="s_password_changed">Passwort geändert</string>
     <string name="s_saved_to_gallery">In Galerie gesichert</string>
+    <string name="s_saved">Gesichert</string>
     <string name="s_edited">bearbeitet</string>
     <string name="s_leave_family_explanation">Du verlierst den Zugang zum Familienchat und zu deinen Direktchats. Der Verlauf bleibt auf dem Server und kommt zurück, wenn du wieder beitrittst.</string>
     <string name="s_link_previews_explanation">Zeigt eine Vorschau unter Links in Nachrichten. Dafür wird die verlinkte Website nach Titel und Bild gefragt – diese Website sieht also eine Anfrage von diesem Gerät.</string>

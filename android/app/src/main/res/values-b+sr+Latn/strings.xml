@@ -154,6 +154,9 @@
     <string name="s_save">Sačuvaj</string>
     <string name="s_save_anyway">Ipak sačuvaj</string>
     <string name="s_save_to_gallery">Sačuvaj u galeriju</string>
+    <string name="s_save_to">Sačuvaj u…</string>
+    <string name="s_open_with">Otvori pomoću…</string>
+    <string name="s_saving">Čuvanje…</string>
     <string name="s_scroll_to_newest">Idi na najnovije</string>
     <string name="s_send">Pošalji</string>
     <string name="s_sending">Šalje se</string>
@@ -219,6 +222,7 @@
     <string name="s_copied">Kopirano</string>
     <string name="s_password_changed">Lozinka je promenjena</string>
     <string name="s_saved_to_gallery">Sačuvano u galeriju</string>
+    <string name="s_saved">Sačuvano</string>
     <string name="s_edited">izmenjeno</string>
     <string name="s_leave_family_explanation">Izgubićeš pristup porodičnom razgovoru i svojim ličnim razgovorima. Istorija ostaje na serveru i vraća se ako se ponovo pridružiš.</string>
     <string name="s_link_previews_explanation">Prikazuje pregled ispod linkova u porukama. Da bi se napravio, od sajta se traže naslov i slika — tako taj sajt vidi zahtev sa ovog uređaja.</string>
