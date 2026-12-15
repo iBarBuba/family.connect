@@ -58,7 +58,7 @@ An audit of all six clients on `v1.4` found the same gaps everywhere, in a diffe
 | Linux | **Save…** in the right-click menu and Ctrl+S, the dialog opening in Downloads | **Show in Files** |
 | Web | **Download** in the ⋯ menu and the viewer; **Share…** on phones whose browser can share files | the browser's own |
 
-Share stays where each client had it; Linux has none (D12). On Windows a click on a file OPENS it, as everywhere
+Share stays where each client had it, and the Mac adds Share… to its right-click menu (#183); Linux has none (D12). On Windows a click on a file OPENS it, as everywhere
 else; Save as… is in its menu.
 
 ## iPhone and iPad (#182)
@@ -75,6 +75,21 @@ else; Save as… is in its menu.
   share sheet. It used to close first and hand the file to its opener, which is why a thread's viewer — opened with
   no one to hand it to — had a Share button that only closed it.
 - A file tapped in a thread opens in Quick Look, as in the chat.
+
+## Mac (#183)
+
+- `MacViews/MacAttachmentExport.swift` is the Mac's Save…, Share… and open, shared by the photo window, the
+  conversation and a thread. Save… is an `NSSavePanel` that opens in Downloads with the shared rule's name. The
+  sandbox's container Downloads is a symbolic link to the real one, and it is resolved, so the panel shows the folder
+  people know. `files.user-selected.read-write` covers the place picked: there is no Downloads entitlement.
+- The right-click menu gains **Save…** for every attachment with a file and **Share…** for the first, as
+  `AttachmentSaving.macMenu` says. With several, Save is a native submenu of them, which is the Mac's way of the
+  phone's save page. A recording keeps its one Save… and no Share, as on the phone; words are what Copy is for.
+- After a save: "Saved" with **Show in Finder**, in the strip over the composer, or at the bottom of the photo
+  window. A failure is said there too. The window's Save… is also ⌘S.
+- The share menu hangs from where the click was. It was shown at `.zero`, the window's bottom-left corner. A share
+  whose bytes never came now says so instead of doing nothing.
+- A file clicked in a thread opens in its app, as in the conversation, and a file no app can open says so.
 
 ## Later
 

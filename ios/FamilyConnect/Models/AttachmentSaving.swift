@@ -77,11 +77,11 @@ nonisolated enum AttachmentSaving {
     ) -> [Choice] {
         let targets = targets(attachments, to: destination)
         var counts: [String: Int] = [:]
-        for target in targets where target.name == nil { counts[word(target), default: 0] += 1 }
+        for target in targets where !hasOwnName(target) { counts[word(target), default: 0] += 1 }
         var seen: [String: Int] = [:]
         return targets.map { target in
             let label: String
-            if let name = target.name, !name.isEmpty {
+            if let name = target.name, hasOwnName(target) {
                 label = name
             } else {
                 let kind = word(target)
@@ -105,7 +105,31 @@ nonisolated enum AttachmentSaving {
         return "photo"
     }
 
+    /// The Mac's right-click menu (#183): Save… for every attachment with
+    /// a file — a submenu of them when there are several — and Share… for
+    /// the first. A recording keeps its one Save… and no Share (#79), as on
+    /// the phone.
+    struct MacMenu: Equatable, Sendable {
+        let saveChoices: [Choice]
+        let shareTarget: AttachmentDTO?
+    }
+
+    static func macMenu(
+        _ attachments: [AttachmentDTO], isRecording: Bool,
+        word: (AttachmentDTO) -> String = kindWord
+    ) -> MacMenu {
+        MacMenu(
+            saveChoices: choices(attachments, to: .files, word: word),
+            shareTarget: isRecording ? nil : shareTarget(attachments))
+    }
+
     // MARK: - The name
+
+    /// Whether the attachment came with a name of its own — a file. An
+    /// empty one is no name, in the labels and the numbering alike.
+    static func hasOwnName(_ attachment: AttachmentDTO) -> Bool {
+        !(attachment.name ?? "").isEmpty
+    }
 
     /// What the saved file is called.
     ///
@@ -125,11 +149,11 @@ nonisolated enum AttachmentSaving {
         for attachment: AttachmentDTO, in attachments: [AttachmentDTO], sentAt: Date,
         timeZone: TimeZone = .current, word: (AttachmentDTO) -> String = kindWord
     ) -> String {
-        if let name = attachment.name, !name.isEmpty {
+        if let name = attachment.name, hasOwnName(attachment) {
             return ChatSyncCoordinator.safeFileName(name)
         }
         let kind = word(attachment)
-        let siblings = attachments.filter { $0.name == nil && word($0) == kind }
+        let siblings = attachments.filter { !hasOwnName($0) && word($0) == kind }
         let position = (siblings.firstIndex { $0.id == attachment.id } ?? 0) + 1
         let suffix = position > 1 ? " (\(position))" : ""
         let stamp = timestamp(sentAt, timeZone: timeZone)
