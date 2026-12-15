@@ -53,8 +53,10 @@ class MediaStaging @Inject constructor(
         val destination = File(directory, item.file.name)
         val moved = isOurs(item.file) && item.file.renameTo(destination)
         if (!moved) {
-            runCatching { item.file.copyTo(destination, overwrite = true) }
-                .getOrElse { directory.deleteRecursively(); return null }
+            if (runCatching { item.file.copyTo(destination, overwrite = true) }.isFailure) {
+                directory.deleteRecursively()
+                return null
+            }
         }
         var previewPath: String? = null
         item.previewJpeg?.let { jpeg ->

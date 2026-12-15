@@ -157,9 +157,9 @@ object AnimationEncoder {
             }
             return AnimationMaker.Made(plan.width, plan.height, plan.durationMs, poster)
         } finally {
-            runCatching { muxer?.close() }
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
+            val _ = runCatching { muxer?.close() }
+            val _ = runCatching { codec.stop() }
+            val _ = runCatching { codec.release() }
         }
     }
 
@@ -243,7 +243,7 @@ object AnimationEncoder {
                     codec.configure(format(plan, choice), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 }.isSuccess
                 if (configured) return codec
-                runCatching { codec.release() }
+                val _ = runCatching { codec.release() }
             }
         }
         return null

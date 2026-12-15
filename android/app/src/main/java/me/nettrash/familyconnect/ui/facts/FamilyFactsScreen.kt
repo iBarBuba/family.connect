@@ -382,7 +382,7 @@ fun AddFactDialog(
     LaunchedEffect(focus) {
         // A dialog's window may not have attached the field yet; a missed
         // focus leaves the keyboard down, which is all it costs.
-        runCatching { focus.requestFocus() }
+        val _ = runCatching { focus.requestFocus() }
     }
 
     AlertDialog(

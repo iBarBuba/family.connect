@@ -63,7 +63,7 @@ class MediaUploadWorker @AssistedInject constructor(
         if (sends.isEmpty()) return Result.success()
 
         for (clientMsgId in sends) {
-            runCatching { messages.uploadPending(clientMsgId) }
+            val _ = runCatching { messages.uploadPending(clientMsgId) }
         }
 
         // Whether to come back is decided by the ROWS, not by what the

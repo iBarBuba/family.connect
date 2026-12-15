@@ -799,7 +799,7 @@ fun ChatScreen(
     val startRecording: () -> Unit = { viewModel.recordVoiceMessage(voiceEnvironment()) }
     // Refused for good: the strip's Open Settings goes to this app's page.
     val openAppSettings: () -> Unit = {
-        runCatching {
+        val _ = runCatching {
             context.startActivity(
                 Intent(
                     android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1160,11 +1160,11 @@ fun ChatScreen(
                     if (hapticsOnThisDevice) haptics.performHapticFeedback(effect.haptic.feedback())
                 ChatViewModel.VoiceEffect.FocusSlot -> {
                     focusManager.clearFocus(force = true)
-                    runCatching { slotFocus.requestFocus() }
+                    val _ = runCatching { slotFocus.requestFocus() }
                 }
                 ChatViewModel.VoiceEffect.Ended ->
                     if (keyboardAttached) {
-                        runCatching { focusRequester.requestFocus() }
+                        val _ = runCatching { focusRequester.requestFocus() }
                         // ...WITHOUT the on-screen keyboard (#106, section 3):
                         // focusing a text field raises the IME on any device
                         // set to show it beside a physical keyboard, so a
@@ -3802,7 +3802,7 @@ internal fun MessageBubble(
                         mapPreviewsEnabled = mapPreviewsEnabled,
                         onRequestPreview = onRequestPreview,
                         streamUrl = streamUrl,
-                        onOpenLink = { runCatching { uriHandler.openUri(it) } },
+                        onOpenLink = { val _ = runCatching { uriHandler.openUri(it) } },
                         onFailedTap = onFailedTap,
                         onToggleReaction = { emoji ->
                             entity.serverId?.let { onToggleReaction(it, emoji) }
@@ -5518,7 +5518,7 @@ private fun ColumnScope.TextBlock(
                     }
                     // openUri throws when no app handles the scheme
                     // (tel: on some tablets) — a dead tap beats a crash.
-                    runCatching { uriHandler.openUri(span.url) }
+                    val _ = runCatching { uriHandler.openUri(span.url) }
                 },
                 onDoubleTap = if (acked) ({ currentDoubleTap() }) else null,
                 onLongPress = if (acked) ({ currentLongPress() }) else null,
@@ -7182,7 +7182,7 @@ internal fun InputBar(
                                                     AssistantMention.appendedToken(state.text.toString())?.let { token ->
                                                         state.edit { append(token) }
                                                     }
-                                                    runCatching { focusRequester.requestFocus() }
+                                                    val _ = runCatching { focusRequester.requestFocus() }
                                                 },
                                             )
                                             AttachMenu.Item.LOCATION -> DropdownMenuItem(

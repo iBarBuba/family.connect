@@ -331,7 +331,7 @@ private fun ClosedServerCard() {
                 // A device with nothing to open a web link is not this
                 // screen's problem to crash over; the address is also in
                 // the body's spirit — the user can find the project by name.
-                onClick = { runCatching { uriHandler.openUri(PROJECT_REPOSITORY_URL) } },
+                onClick = { val _ = runCatching { uriHandler.openUri(PROJECT_REPOSITORY_URL) } },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.s_run_your_own_server))

@@ -146,6 +146,6 @@ class FcPushService : FirebaseMessagingService() {
         // "video": "true" rings a camera UI (docs/protocol.md, "Video");
         // absent — every older server — is a voice call.
         callManager.onIncomingPush(callId, chatId, fromUserId, callerName, PushRouteParser.isVideoCall(data))
-        runCatching { startForegroundService(CallService.intent(this)) }
+        val _ = runCatching { startForegroundService(CallService.intent(this)) }
     }
 }

@@ -163,7 +163,7 @@ class BoardViewModel @Inject constructor(
                     if (!pinned) _pinFailed.value = R.string.s_pin_photo_failed
                 } finally {
                     // Staged bytes have no further job once they are up.
-                    runCatching { prepared.file.delete() }
+                    val _ = runCatching { prepared.file.delete() }
                 }
             } finally {
                 _pinning.value = false

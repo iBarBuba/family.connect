@@ -121,21 +121,21 @@ class MediaPlayerVideoFactory(
 
     private class MediaPlayerVideo(private val player: MediaPlayer) : VideoPlayer {
         override fun setSurface(surface: Surface?) {
-            runCatching { player.setSurface(surface) }
+            val _ = runCatching { player.setSurface(surface) }
         }
 
         override fun start() = player.start()
         override fun pause() {
-            runCatching { if (player.isPlaying) player.pause() }
+            val _ = runCatching { if (player.isPlaying) player.pause() }
         }
 
         override fun seekTo(positionMs: Int) {
-            runCatching { player.seekTo(positionMs) }
+            val _ = runCatching { player.seekTo(positionMs) }
         }
 
         override val positionMs: Int get() = runCatching { player.currentPosition }.getOrDefault(0)
         override fun release() {
-            runCatching { player.release() }
+            val _ = runCatching { player.release() }
         }
     }
 }

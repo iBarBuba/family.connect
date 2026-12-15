@@ -316,7 +316,7 @@ class AttachmentRepository @Inject constructor(
         val bitmap = withContext(Dispatchers.IO) {
             val file = fileFor(key)
             file.parentFile?.mkdirs()
-            runCatching { file.writeBytes(jpeg) }.getOrNull() ?: return@withContext null
+            if (runCatching { file.writeBytes(jpeg) }.isFailure) return@withContext null
             decode(file)
         } ?: return
         withContext(Dispatchers.Main.immediate) {

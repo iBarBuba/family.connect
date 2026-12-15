@@ -937,7 +937,7 @@ class MediaPrep internal constructor(
             // thumbnail. Not worth failing the send over.
             VideoMetadata(null, null, null, null)
         } finally {
-            runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
         }
     }
 
@@ -1120,7 +1120,7 @@ class MediaPrep internal constructor(
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull()
             }.getOrNull()
         } finally {
-            runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
         }
     }
 

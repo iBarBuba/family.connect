@@ -168,8 +168,8 @@ class RecordSendButtonTest {
         assertThat(actions.map { it.label }).containsExactly("Stop and listen first", "Delete recording").inOrder()
         assertThat(node.config[SemanticsActions.OnClick].label).isNull()
 
-        actions[0].action()
-        actions[1].action()
+        val _ = actions[0].action()
+        val _ = actions[1].action()
         assertThat(did).containsExactly("stop", "delete").inOrder()
     }
 
