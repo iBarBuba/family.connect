@@ -93,6 +93,10 @@ struct MacMessageRow: View {
     /// "Mentioning a member").
     var onTapMention: (Int64) -> Void = { _ in }
     var onOpenAttachment: (AttachmentDTO) -> Void = { _ in }
+    /// Save… or Share… one of this message's attachments from the menu
+    /// (#183). The conversation or the thread does it, and says how it went
+    /// in the strip where it says everything else.
+    var onAttachmentAction: (AttachmentDTO, MacAttachmentExport.Action) -> Void = { _, _ in }
     /// A drag out to the Finder found nothing to hand over — offline, a
     /// 404, or retention swept the attachment. The WINDOW says so, not this
     /// row: a row scrolls out from under its own message, and the composer
@@ -124,8 +128,6 @@ struct MacMessageRow: View {
     @Environment(\.openURL) private var systemOpenURL
     /// What a recording's "Show text" asks (#79). Optional, as the store's.
     @Environment(AppSession.self) private var session: AppSession?
-    /// Why a recording's Save… could not finish, said rather than swallowed.
-    @State private var saveFailure: String?
     /// The in-flight deferred link open — non-nil exactly while a first
     /// click waits out the double-click window (see `handleLinkClick`).
     @State private var pendingLinkOpen: Task<Void, Never>?
@@ -350,13 +352,6 @@ struct MacMessageRow: View {
         }
         .onHover { hovering = $0 }
         .contextMenu { rowMenu }
-        .alert("Couldn't save that file",
-               isPresented: Binding(get: { saveFailure != nil },
-                                    set: { if !$0 { saveFailure = nil } })) {
-            Button("OK", role: .cancel) { saveFailure = nil }
-        } message: {
-            if let saveFailure { Text(verbatim: saveFailure) }
-        }
         .sheet(item: $reactionTarget, onDismiss: restoreReactionFocus) { target in
             VStack(spacing: 0) {
                 EmojiPickerView(account: target.account) { emoji in
@@ -546,6 +541,14 @@ struct MacMessageRow: View {
             if canEdit, isMine, !isSticker, !isRecording, !message.body.isEmpty {
                 Button("Edit", action: onEdit)
             }
+            // Save… and Share… (#183): every attachment with a file — never
+            // a location. A recording's one Save… is in its own items
+            // above. Acked, as those are: an attachment still on its way up
+            // has nothing on the server to fetch. And not on a hidden row:
+            // a blocked member's file must not leave by this door either.
+            if !isRecording {
+                attachmentItems
+            }
             Divider()
         }
         if !message.body.isEmpty, !isRecording {
@@ -573,9 +576,8 @@ struct MacMessageRow: View {
         // A native contextMenu, so items append freely — there is no size
         // arithmetic here, which is the one way the Mac menu is simpler
         // than the iOS one. It is also NOT the same menu: the Mac has
-        // React / See who reacted / Try Again / Delete and no Share, and
-        // porting the iOS row set wholesale would smuggle a Share item
-        // onto the Mac that nobody asked for.
+        // React / See who reacted / Try Again / Delete, and its Share… is
+        // for an attachment only (#183) — words are what Copy is for.
         // THE ASSISTANT'S REPLY, which has a Safety row of its own and only
         // the one: a reply can be reported — to the people who run the
         // server, never to the family owner — and there is nothing to
@@ -1070,29 +1072,31 @@ struct MacMessageRow: View {
                 }
             }
         }
-        Button("Save…") { saveRecording(attachment) }
+        Button("Save…") { onAttachmentAction(attachment, .save) }
     }
 
-    /// Save… for a recording: the file, downloaded if it has to be, written
-    /// where the person chooses — the attachment viewer's Save….
-    private func saveRecording(_ attachment: AttachmentDTO) {
-        Task {
-            guard let source = await coordinator.localFileURL(for: attachment) else {
-                saveFailure = String(localized: "The file could not be downloaded.")
-                return
-            }
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = attachment.name
-                ?? ChatSyncCoordinator.fallbackName(for: attachment)
-            guard panel.runModal() == .OK, let destination = panel.url else { return }
-            do {
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
+    /// Save… for every attachment with a file and Share… for the first
+    /// (`AttachmentSaving.macMenu`). Several attachments make Save a native
+    /// submenu of them — a file by its own name, anything else by its kind,
+    /// numbered — the Mac's way of the phone's save page.
+    @ViewBuilder
+    private var attachmentItems: some View {
+        let menu = AttachmentSaving.macMenu(message.attachments, isRecording: false)
+        if menu.saveChoices.count == 1, let only = menu.saveChoices.first {
+            Button("Save…") { onAttachmentAction(only.attachment, .save) }
+        } else if !menu.saveChoices.isEmpty {
+            Menu("Save") {
+                ForEach(menu.saveChoices, id: \.attachment.id) { choice in
+                    Button {
+                        onAttachmentAction(choice.attachment, .save)
+                    } label: {
+                        Label(choice.label, systemImage: choice.systemImage)
+                    }
                 }
-                try FileManager.default.copyItem(at: source, to: destination)
-            } catch {
-                saveFailure = error.localizedDescription
             }
+        }
+        if let target = menu.shareTarget {
+            Button("Share…") { onAttachmentAction(target, .share) }
         }
     }
 

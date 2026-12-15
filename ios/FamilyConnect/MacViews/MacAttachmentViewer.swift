@@ -8,7 +8,10 @@
 //  The Mac's Save and Share are the platform's own, not the phone's: an
 //  NSSavePanel puts the file wherever the person wants it (which is what
 //  "save" means on a Mac — there is no single gallery), and
-//  NSSharingServicePicker is the same menu every other Mac app shows.
+//  NSSharingServicePicker is the same menu every other Mac app shows. Both
+//  are MacAttachmentExport's (#183): ⌘S, the panel opening in Downloads
+//  with the shared rule's name, "Saved" with Show in Finder afterwards, and
+//  the share menu hanging from its button.
 //  That is why this is not the iOS viewer with conditionals. Paging is
 //  the Mac's idiom too: toolbar arrows and the arrow keys, not a swipe —
 //  a Mac window has no pages to drag between.
@@ -36,8 +39,17 @@ struct MacAttachmentViewer: View {
     /// pinch snapped the picture back to 1x before growing again.
     @State private var pinchBase: CGFloat = 1
     @State private var busy = false
-    /// Set when a save fails, so the refusal is visible rather than silent.
-    @State private var saveFailure: String?
+    /// Set when a save or a share fails, so the refusal is visible rather
+    /// than silent.
+    @State private var failure: Failure?
+    /// The file just saved, for "Saved" and Show in Finder.
+    @State private var saved: URL?
+
+    /// What the alert says: which door failed, and why.
+    private struct Failure {
+        let title: String
+        let reason: String?
+    }
 
     init(album: AttachmentAlbum) {
         _album = State(initialValue: album)
@@ -61,12 +73,29 @@ struct MacAttachmentViewer: View {
             .id(attachment.id)
             .frame(minWidth: 480, minHeight: 360)
             .navigationTitle(title)
-            .alert("Couldn't save that file",
-                   isPresented: Binding(get: { saveFailure != nil },
-                                        set: { if !$0 { saveFailure = nil } })) {
-                Button("OK", role: .cancel) { saveFailure = nil }
+            .overlay(alignment: .bottom) {
+                if let saved {
+                    MacSavedNotice(url: saved)
+                        .fixedSize()
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 16)
+                        .transition(.opacity)
+                        // Long enough to reach Show in Finder; a confirmation
+                        // that stays forever is one more thing to close.
+                        .task(id: saved) {
+                            try? await Task.sleep(for: .seconds(8))
+                            if self.saved == saved { self.saved = nil }
+                        }
+                }
+            }
+            .alert(failure?.title ?? "",
+                   isPresented: Binding(get: { failure != nil },
+                                        set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) { failure = nil }
             } message: {
-                if let saveFailure { Text(saveFailure) }
+                if let reason = failure?.reason { Text(verbatim: reason) }
             }
             .toolbar {
                 ToolbarItem {
@@ -96,18 +125,22 @@ struct MacAttachmentViewer: View {
                 }
                 ToolbarItem {
                     Button {
-                        save()
+                        run(.save)
                     } label: {
                         Label("Save…", systemImage: "square.and.arrow.down")
                     }
+                    // The Mac's own key for it, as in every other app.
+                    .keyboardShortcut("s", modifiers: .command)
+                    .disabled(busy)
                     .help("Save a copy")
                 }
                 ToolbarItem {
                     Button {
-                        share()
+                        run(.share)
                     } label: {
                         Label("Share…", systemImage: "square.and.arrow.up")
                     }
+                    .disabled(busy)
                     .help("Share")
                 }
             }
@@ -167,54 +200,29 @@ struct MacAttachmentViewer: View {
         }
     }
 
-    /// NSSavePanel, not a fixed folder: on a Mac "save" means the person
-    /// picks where, and the sandbox grants access to exactly that place.
-    /// Acts on the page that is up when the button is clicked, even if the
-    /// person pages on while the bytes are fetched.
-    private func save() {
+    /// Save… or Share… the page that is up when the button is clicked,
+    /// even if the person pages on while the bytes are fetched. The name is
+    /// the shared rule's (#138): the album holds every photo, video and GIF
+    /// of the message, so it numbers them as the message's menu does.
+    private func run(_ action: MacAttachmentExport.Action) {
         let attachment = attachment
+        let name = AttachmentSaving.fileName(
+            for: attachment, in: album.items, sentAt: album.sentAt ?? .now)
+        let anchor = MacAttachmentExport.Anchor.here()
         Task {
-            busy = true
-            defer { busy = false }
-            guard let source = await coordinator.localFileURL(for: attachment) else {
-                // The other way this button goes dead: no bytes to copy,
-                // because the fetch failed or the server has nothing. Say
-                // so rather than returning into silence.
-                saveFailure = String(localized: "The file could not be downloaded.")
-                return
+            let outcome = await MacAttachmentExport.perform(
+                action, on: attachment, named: name, from: anchor,
+                coordinator: coordinator, busy: { busy = $0 })
+            switch outcome {
+            case .saved(let url):
+                withAnimation { saved = url }
+            case .failed(let reason):
+                failure = action == .save
+                    ? Failure(title: String(localized: "Couldn't save that file"), reason: reason)
+                    : Failure(title: reason, reason: nil)
+            case .cancelled, .handedOver:
+                break
             }
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = attachment.name
-                ?? ChatSyncCoordinator.fallbackName(for: attachment)
-            guard panel.runModal() == .OK, let destination = panel.url else { return }
-            do {
-                // Replace rather than fail: the panel already asked about
-                // overwriting, and the person said yes. A missing file is
-                // the normal case, so only a real removal failure counts.
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
-                }
-                try FileManager.default.copyItem(at: source, to: destination)
-            } catch {
-                // Never swallow this. Both calls used to be `try?`, so when
-                // the sandbox refused the write the button did nothing and
-                // said nothing — the failure looked exactly like a click
-                // that had not registered.
-                saveFailure = error.localizedDescription
-            }
-        }
-    }
-
-    private func share() {
-        let attachment = attachment
-        Task {
-            busy = true
-            defer { busy = false }
-            guard let url = await coordinator.localFileURL(for: attachment),
-                  let view = NSApp.keyWindow?.contentView
-            else { return }
-            NSSharingServicePicker(items: [url])
-                .show(relativeTo: .zero, of: view, preferredEdge: .minY)
         }
     }
 }

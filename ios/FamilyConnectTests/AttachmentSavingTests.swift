@@ -245,4 +245,77 @@ struct AttachmentSavingTests {
             canAddFact: true, photoTargets: 2, fileTargets: 3)) == 8)
     }
     #endif
+
+    // MARK: - An empty name is no name
+
+    @Test("an empty name is no name: labelled, named and numbered by its kind")
+    func emptyNameIsNoName() {
+        let blank = make(9, "photo", "image/jpeg", name: "")
+        #expect(AttachmentSaving.choices([photo, blank], to: .files, word: english).map(\.label)
+            == ["Photo 1", "Photo 2"])
+        #expect(AttachmentSaving.fileName(
+            for: blank, in: [photo, blank], sentAt: sent, timeZone: utc, word: english)
+            == "Photo 2026-12-15 08.00.12 (2).jpg")
+    }
+
+    // MARK: - The Mac's menu (#183)
+
+    @Test("the Mac: Save… and Share… for a photo; nothing for a location")
+    func macMenuOneAttachment() {
+        let one = AttachmentSaving.macMenu([photo], isRecording: false, word: english)
+        #expect(one.saveChoices.map(\.attachment.id) == [photo.id])
+        #expect(one.shareTarget?.id == photo.id)
+
+        let place = AttachmentSaving.macMenu([location], isRecording: false, word: english)
+        #expect(place.saveChoices.isEmpty)
+        #expect(place.shareTarget == nil)
+    }
+
+    @Test("the Mac: several attachments make Save a submenu, Share the first file")
+    func macMenuSeveral() {
+        let second = make(10, "photo", "image/jpeg")
+        let menu = AttachmentSaving.macMenu(
+            [location, photo, second, file], isRecording: false, word: english)
+        #expect(menu.saveChoices.map(\.label) == ["Photo 1", "Photo 2", "Invoice 2026.pdf"])
+        #expect(menu.shareTarget?.id == photo.id)
+    }
+
+    @Test("the Mac: a recording keeps its one Save… and gets no Share…")
+    func macMenuRecording() {
+        let menu = AttachmentSaving.macMenu([audio], isRecording: true, word: english)
+        #expect(menu.saveChoices.map(\.attachment.id) == [audio.id])
+        #expect(menu.shareTarget == nil)
+    }
+
+    #if os(macOS)
+    @Test("the Mac's save panel opens in the person's Downloads, not the container's")
+    func downloadsIsTheRealOne() throws {
+        let downloads = try #require(MacAttachmentExport.downloadsFolder)
+        #expect(downloads.lastPathComponent == "Downloads")
+        #expect(!downloads.path.contains("/Library/Containers/"))
+    }
+
+    @Test("saving over a file the panel agreed to replace replaces it")
+    func saveReplaces() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mac-save-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("source.jpg")
+        let destination = folder.appendingPathComponent("Photo 2026-12-15 08.00.12.jpg")
+        try Data("new".utf8).write(to: source)
+        try Data("old".utf8).write(to: destination)
+
+        try MacAttachmentExport.write(source, to: destination)
+        #expect(try Data(contentsOf: destination) == Data("new".utf8))
+        // The cached bytes stay where they were.
+        #expect(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    @Test("each door says its own words when the bytes do not come")
+    func notDownloadedWording() {
+        let words = [MacAttachmentExport.Action.save, .share, .open].map(\.notDownloaded)
+        #expect(Set(words).count == 3)
+    }
+    #endif
 }
