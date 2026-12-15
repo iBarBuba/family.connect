@@ -1,0 +1,83 @@
+# Saving attachments (issue #138)
+
+**Written 2026-12-15** against `v1.4`, in answer to issue #138: *"We should improve work with attachments. Now we're
+sharing it via share, but better to have the opportunity to save to the folder. The main request to attachments
+workflow is be natural to environment: iOS, iPadOS, macOS, Android, Windows, Linux or Web."* The owner chose every
+option below on 2026-12-15. The work is split by client: iOS #182, macOS #183, Android #184, Windows #185, Linux #186
+and Web #187.
+
+## What there was
+
+An audit of all six clients on `v1.4` found the same gaps everywhere, in a different shape on each:
+
+| Client | Viewer | Message menu | Clicking a file | After a save |
+| --- | --- | --- | --- | --- |
+| iPhone/iPad | Share only | Share (first attachment only); recordings: Save to Files | Quick Look | — |
+| Mac | Save…, Share… | recordings only | opens it | nothing |
+| Android | Save to gallery, Share, Copy image | Save to gallery (never a file), Share (first only) | opens it | a toast |
+| Windows | Save…, Share… | recordings only | **saves** it | nothing |
+| Linux | Save…, Copy | recordings only | Save… and Open buttons | nothing |
+| Web | Save… | recordings only | downloads it | nothing |
+
+- Each kind of attachment was saved from a different place, and some from nowhere: a sticker only on Android, a voice
+  note with words on none of four clients.
+- With several attachments, the menu acted on the FIRST.
+- No desktop offered to show the saved file.
+- A location has no bytes (the server answers 400 to a download), yet Android's menu offered Save and Share on it and
+  iOS's offered Share: both always failed.
+- Names: only `file` attachments carry one (`server/migrations/0010_attachment_files.sql`). The others were saved as
+  `photo-34.jpg`; Apple named WebP `.jpg` and the web named WebP, HEIF and M4A `.bin`.
+
+## The rule, on every client
+
+- **What can be saved:** every attachment that is a file — photo, video, GIF, sticker, voice note or audio, video
+  message, file. Never a location: it keeps "Open in Maps" and gets no Save and no Share.
+- **Where:** the viewer, for the item on screen; and the message menu, for any attachment of the message. With one,
+  the item saves it. With several, it first lists them and the person picks one. ("Save all" comes later.)
+- **Feedback:** a save is confirmed; a failure says what failed. Desktops offer to show the saved file in its folder.
+- **The name:** a file keeps its own. Everything else is `<kind> <yyyy-MM-dd HH.mm.ss>.<ext>`:
+  - the kind word is the catalogue's own translated "Photo", "Video", "GIF", "Sticker", "Video message" or "Audio";
+  - the time is when the message was sent, in the device's zone, Gregorian with ASCII digits, and with DOTS — `:` is
+    not legal in a Windows file name, and the Finder shows it as `/`;
+  - the second and later of the same kind in one message get ` (2)`, ` (3)` — counted per kind, so a photo and a
+    video sent together are `Photo … .jpg` and `Video … .mp4`, and the viewer (which holds a message's photos, videos
+    and GIFs) counts the same as the menu (which holds all of them);
+  - the extension covers all 12 types the server accepts (`server/src/models.rs`, `ACCEPTED`), `.webp`, `.heif` and
+    `.m4a` included.
+
+  So `Photo 2026-12-15 08.00.12.jpg`, then `Photo 2026-12-15 08.00.12 (2).jpg`.
+
+## Each client in its own way
+
+| Client | Save | Afterwards |
+| --- | --- | --- |
+| iPhone/iPad | **Save to Photos** (photos, videos, GIFs; add-only access) and **Save to Files** (every kind; the document exporter) | "Saved to Photos" / "Saved to Files"; a refused Photos offers Settings |
+| Mac | **Save…** in the right-click menu and ⌘S, the panel opening in Downloads | **Show in Finder** |
+| Android | **Save to gallery** (photos, videos, GIFs, as before) and **Save to…** (every kind; the system file picker, so the person chooses the folder) | "Saved to gallery" / "Saved" |
+| Windows | **Save as…** in the right-click menu and Ctrl+S, the picker opening in Downloads | **Show in folder** |
+| Linux | **Save…** in the right-click menu and Ctrl+S, the dialog opening in Downloads | **Show in Files** |
+| Web | **Download** in the ⋯ menu and the viewer; **Share…** on phones whose browser can share files | the browser's own |
+
+Share stays where each client had it; Linux has none (D12). On Windows a click on a file OPENS it, as everywhere
+else; Save as… is in its menu.
+
+## iPhone and iPad (#182)
+
+- `Models/AttachmentSaving.swift` is the rule and the name, pure and shared with the Mac. `Core/AttachmentExport.swift`
+  is the part that touches Photos (`PHPhotoLibrary`, `.addOnly` — the app already had
+  `NSPhotoLibraryAddUsageDescription`) and the document exporter, with one wording of every outcome.
+- The cache stays `Caches/files/<id>/<name>`. A save or share asks `localFileURL(for:named:)`, which adds a hard link
+  under the saved name beside the cached bytes — the exporter and the share sheet both take the name from the URL,
+  and a link costs no second copy of a 100 MB video.
+- The menu gains Save to Photos and Save to Files on every message with a file (a recording keeps its one Save to
+  Files). Several attachments open a save page — Back, then one row each — the way Safety opens its page.
+- The viewer shares and saves by itself, with a capsule at the bottom saying how it went, and stays open behind the
+  share sheet. It used to close first and hand the file to its opener, which is why a thread's viewer — opened with
+  no one to hand it to — had a Share button that only closed it.
+- A file tapped in a thread opens in Quick Look, as in the chat.
+
+## Later
+
+- "Save all" for an album.
+- Progress and cancel for a large download: every client reads the whole original — up to 100 MB — into memory first.
+- Dragging attachments out where that is missing (iPad, Android, Windows, the web).
