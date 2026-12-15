@@ -99,6 +99,9 @@
     <string name="s_save">Сохранить</string>
     <string name="s_save_anyway">Всё равно сохранить</string>
     <string name="s_save_to_gallery">Сохранить в галерею</string>
+    <string name="s_save_to">Сохранить в…</string>
+    <string name="s_open_with">Открыть с помощью…</string>
+    <string name="s_saving">Сохранение…</string>
     <string name="s_scroll_to_newest">К последнему</string>
     <string name="s_send">Отправить</string>
     <string name="s_sending">Отправляется</string>
@@ -156,6 +159,7 @@
     <string name="s_copied">Скопировано</string>
     <string name="s_password_changed">Пароль изменён</string>
     <string name="s_saved_to_gallery">Сохранено в галерею</string>
+    <string name="s_saved">Сохранено</string>
     <string name="s_edited">изменено</string>
     <string name="s_leave_family_explanation">Ты потеряешь доступ к семейному чату и личным чатам. История останется на сервере и вернётся, если снова вступишь.</string>
     <string name="s_link_previews_explanation">Показывает предпросмотр под ссылками. Для этого у сайта запрашиваются заголовок и картинка — то есть сайт увидит запрос с этого устройства.</string>

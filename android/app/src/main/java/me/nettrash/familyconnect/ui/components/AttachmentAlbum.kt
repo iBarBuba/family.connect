@@ -29,6 +29,13 @@ import me.nettrash.familyconnect.data.net.dto.AttachmentDto
 data class AttachmentAlbum(
     val items: List<AttachmentDto>,
     val index: Int,
+    /**
+     * When the message was sent, epoch millis — what a saved copy of an
+     * unnamed photo or video is named after (#138,
+     * [me.nettrash.familyconnect.util.AttachmentSaving.fileName]). Null
+     * only where nobody said; the save then uses the time it happens.
+     */
+    val sentAt: Long? = null,
 ) {
     init {
         require(items.isNotEmpty()) { "an album has at least one item" }
@@ -89,10 +96,18 @@ data class AttachmentAlbum(
          * message's media (nothing sends one today) opens alone rather
          * than not at all.
          */
-        fun opening(attachments: List<AttachmentDto>, tapped: AttachmentDto): AttachmentAlbum {
+        fun opening(
+            attachments: List<AttachmentDto>,
+            tapped: AttachmentDto,
+            sentAt: Long? = null,
+        ): AttachmentAlbum {
             val media = media(attachments)
             val index = media.indexOfFirst { it.id == tapped.id }
-            return if (index < 0) AttachmentAlbum(listOf(tapped), 0) else AttachmentAlbum(media, index)
+            return if (index < 0) {
+                AttachmentAlbum(listOf(tapped), 0, sentAt)
+            } else {
+                AttachmentAlbum(media, index, sentAt)
+            }
         }
     }
 }

@@ -59,6 +59,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -106,6 +108,7 @@ import me.nettrash.familyconnect.ui.components.LocalAttachments
 import me.nettrash.familyconnect.ui.components.LoopSource
 import me.nettrash.familyconnect.ui.components.LoopingVideo
 import me.nettrash.familyconnect.ui.components.rememberAttachmentImage
+import me.nettrash.familyconnect.util.AttachmentSaving
 import kotlin.math.abs
 
 /**
@@ -114,7 +117,9 @@ import kotlin.math.abs
  * position and its socket without a navigation round trip.
  *
  * Share and Save act on the page SHOWING, whichever the album was opened
- * on — the buttons read the pager, not the album value. Paging is off
+ * on — the buttons read the pager, not the album value. Save offers
+ * "Save to gallery" where the gallery takes the item and "Save to…" for
+ * every one (#138, [AttachmentSaving]). Paging is off
  * while the photo on screen is zoomed in: a drag then pans the photo, and
  * a page turn under a pan is the one thing a zoomed-in reader never means.
  */
@@ -123,7 +128,7 @@ fun AttachmentViewer(
     album: AttachmentAlbum,
     streamUrl: suspend (Long) -> Pair<String, Map<String, String>>?,
     onShare: (AttachmentDto) -> Unit,
-    onSave: (AttachmentDto) -> Unit,
+    onSave: (AttachmentDto, AttachmentSaving.Action) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val items = album.items
@@ -246,8 +251,9 @@ fun AttachmentViewer(
                 copyAvailability = availability.value,
                 transferring = transferring,
                 onCopy = copyPhoto,
+                offersGallery = AttachmentSaving.offersGallery(current),
                 onShare = { onShare(current) },
-                onSave = { onSave(current) },
+                onSave = { action -> onSave(current, action) },
                 onDismiss = onDismiss,
             )
             if (availability.value == PhotoCopyAvailability.Unavailable) {
@@ -272,9 +278,11 @@ internal fun AttachmentViewerToolbar(
     counter: String?,
     copyAvailability: PhotoCopyAvailability?,
     transferring: Boolean,
+    /** Whether the page showing may go to the gallery ([AttachmentSaving.offersGallery]). */
+    offersGallery: Boolean,
     onCopy: () -> Unit,
     onShare: () -> Unit,
-    onSave: () -> Unit,
+    onSave: (AttachmentSaving.Action) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = IconButtonDefaults.iconButtonColors(
@@ -302,9 +310,7 @@ internal fun AttachmentViewerToolbar(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = onSave, colors = colors) {
-                    Icon(Icons.Filled.Download, stringResource(R.string.s_save_to_gallery))
-                }
+                ViewerSaveButton(offersGallery = offersGallery, colors = colors, onSave = onSave)
                 IconButton(onClick = onShare, colors = colors) {
                     Icon(Icons.Filled.Share, stringResource(R.string.s_share))
                 }
@@ -326,6 +332,50 @@ internal fun AttachmentViewerToolbar(
             leading.placeRelative(0, 0)
             trailing.placeRelative(constraints.maxWidth - trailing.width, 0)
             label?.placeRelative(labelX, labelY)
+        }
+    }
+}
+
+/**
+ * Save (#138): a menu of "Save to gallery" and "Save to…" where the
+ * gallery takes the page showing; on a sticker or a video message, which
+ * it does not, the button IS "Save to…" — a menu of one is a second tap
+ * for nothing.
+ */
+@Composable
+private fun ViewerSaveButton(
+    offersGallery: Boolean,
+    colors: androidx.compose.material3.IconButtonColors,
+    onSave: (AttachmentSaving.Action) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = {
+                if (offersGallery) expanded = true else onSave(AttachmentSaving.Action.SAVE_TO)
+            },
+            colors = colors,
+        ) {
+            Icon(
+                Icons.Filled.Download,
+                stringResource(if (offersGallery) R.string.s_save else R.string.s_save_to),
+            )
+        }
+        DropdownMenu(expanded = expanded && offersGallery, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.s_save_to_gallery)) },
+                onClick = {
+                    expanded = false
+                    onSave(AttachmentSaving.Action.GALLERY)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.s_save_to)) },
+                onClick = {
+                    expanded = false
+                    onSave(AttachmentSaving.Action.SAVE_TO)
+                },
+            )
         }
     }
 }
