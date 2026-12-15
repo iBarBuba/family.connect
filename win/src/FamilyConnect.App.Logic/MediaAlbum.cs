@@ -10,6 +10,9 @@ public enum ViewerKey
     Close,
     Previous,
     Next,
+
+    /// <summary>Ctrl+S: what the viewer's Save… button does (#185).</summary>
+    Save,
 }
 
 /// <summary>
@@ -35,7 +38,8 @@ public sealed class MediaAlbum
     /// the whole message can answer. Taken only for a lone video carrying the flag; an album opened from a message's tiles
     /// is never one, whatever its attachments carry.
     /// </param>
-    public MediaAlbum(IReadOnlyList<AttachmentDto> items, int index, bool round = false)
+    /// <param name="sentAt">When the message was sent — for the saved file's name (#185). Null when it is not known.</param>
+    public MediaAlbum(IReadOnlyList<AttachmentDto> items, int index, bool round = false, DateTimeOffset? sentAt = null)
     {
         if (items.Count == 0)
         {
@@ -45,6 +49,7 @@ public sealed class MediaAlbum
         Index = Math.Clamp(index, 0, items.Count - 1);
         IsRound = round && items is [{ Kind: "video", Round: true }];
         IsAnimation = !IsRound && items is [{ Kind: "video", Animation: true }];
+        SentAt = sentAt;
     }
 
     /// <summary>The photos and videos a message carries, in the order they were sent — what its tiles open onto.</summary>
@@ -60,6 +65,16 @@ public sealed class MediaAlbum
     public int Count => Items.Count;
 
     public AttachmentDto Current => Items[Index];
+
+    /// <summary>When the message was sent, or null when the album was opened without one.</summary>
+    public DateTimeOffset? SentAt { get; }
+
+    /// <summary>
+    /// What the page on screen is saved and shared as: the shared rule's name (<see cref="AttachmentFiles.SaveName"/>),
+    /// counted among the album — which is the message's photos and videos, and counts the same as its menu.
+    /// </summary>
+    public string SaveName(TimeZoneInfo zone, IStringCatalog say, DateTimeOffset now) =>
+        AttachmentFiles.SaveName(Current, Items, SentAt ?? now, zone, say);
 
     public bool IsVideo => Current.Kind == "video";
 
@@ -128,8 +143,11 @@ public sealed class MediaAlbum
     public string? Position(IStringCatalog say) => Count > 1 ? say.Format("%lld of %lld", Index + 1, Count) : null;
 
     /// <summary>Esc closes; ← and → page, and do nothing at the ends.</summary>
-    public ViewerKey Key(string key) => key switch
+    /// <param name="key">The key, as <c>VirtualKey.ToString()</c> spells it.</param>
+    /// <param name="control">Whether Ctrl is held.</param>
+    public ViewerKey Key(string key, bool control = false) => key switch
     {
+        "S" when control => ViewerKey.Save,
         "Escape" => ViewerKey.Close,
         "Left" when HasPrevious => ViewerKey.Previous,
         "Right" when HasNext => ViewerKey.Next,
