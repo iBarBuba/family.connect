@@ -152,3 +152,9 @@ web-sys = { version = "0.3", features = [
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
+
+# Its own lints, none inherited: Cargo 1.100 reads this manifest while `linux/`'s workspace builds
+# `text/` by path, and its `missing_lints_inheritance` asks the crate to say whether it takes that
+# workspace's `[workspace.lints]`. Not `workspace = true` — Trunk builds this crate with no
+# workspace, where that is an error (#195).
+[lints]

@@ -13,3 +13,10 @@ publish = false
 # Extended grapheme clusters — Swift's `Character` — which the mention and
 # composer rules cut on, and the standard library does not provide.
 unicode-segmentation = "1.13"
+
+# Its own lints, none inherited: `linux/`'s workspace builds this crate by path, and Cargo 1.100's
+# `missing_lints_inheritance` asks every such crate to say whether it takes that workspace's
+# `[workspace.lints]`. Not `workspace = true` — this crate is also built where there is no
+# workspace (`cargo test` here, the web client, `win/tools/board-oracle`), and there that is an
+# error (#195).
+[lints]
