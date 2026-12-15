@@ -1,6 +1,12 @@
+using System.Globalization;
+using FamilyConnect.Core;
 using FamilyConnect.Core.Protocol;
+using FamilyConnect.Core.Store;
 
 namespace FamilyConnect.App.Logic;
+
+/// <summary>One attachment of a message, as a menu lists it when there are several to pick from (#138).</summary>
+public sealed record AttachmentChoice(AttachmentDto Attachment, string Label);
 
 /// <summary>
 /// What the window asks of an attachment before it draws or saves one — ported from the web client's
@@ -78,30 +84,148 @@ public static class AttachmentFiles
         return ReservedStems.Contains(stem) ? "_" + cleaned : cleaned;
     }
 
-    /// <summary>What a download is saved as: its own name, or one made from its kind and type.</summary>
+    /// <summary>
+    /// What a board note's attachment is saved as: its own name, or one made from its kind and type. A chat's attachments
+    /// are named by <see cref="SaveName"/>, which knows when the message was sent.
+    /// </summary>
     public static string FileName(AttachmentDto attachment)
     {
         if (attachment.Name is { Length: > 0 } name)
         {
             return name;
         }
-        var essence = attachment.Mime?.Split(';')[0].Trim().ToLowerInvariant();
-        var extension = essence switch
+        return $"{attachment.Kind}-{Math.Max(attachment.Id, 0)}.{KnownExtension(attachment.Mime) ?? "bin"}";
+    }
+
+    // ---- saving, sharing and opening a chat's attachments (#138, #185) ---------------------------------------------
+    //
+    // ONE rule on every client (docs/attachment-saving-2026-12-15.md): every attachment that is a file can be saved and
+    // shared, from the viewer and from the message's menu. A location is not a file — everything it has is on the
+    // attachment, and asking the server for its bytes is a 400 — so it gets neither. iOS, the Mac, Android, Linux and the
+    // web carry the same rule and the same names.
+
+    /// <summary>Whether there are bytes to save: everything but a location.</summary>
+    public static bool HasFile(AttachmentDto attachment) => attachment.Kind != "location";
+
+    /// <summary>Whether the attachment came with a name of its own — a file. An empty one is no name.</summary>
+    public static bool HasOwnName(AttachmentDto attachment) => !string.IsNullOrEmpty(attachment.Name);
+
+    /// <summary>What Share hands over: the first attachment with a file, as on every other client.</summary>
+    public static AttachmentDto? ShareTarget(IEnumerable<AttachmentDto> attachments) => attachments.FirstOrDefault(HasFile);
+
+    /// <summary>
+    /// What "Save as…" lists when a message has several: each attachment with a file — a file by its own name, anything
+    /// else by its kind, numbered when the kind repeats ("Photo 1", "Photo 2"). The number follows the word with a plain
+    /// space, which reads in every language the app speaks without a sentence of its own.
+    /// </summary>
+    public static IReadOnlyList<AttachmentChoice> Choices(IEnumerable<AttachmentDto> attachments, IStringCatalog say) =>
+        Listed(attachments.Where(HasFile), say);
+
+    /// <summary>What "Open file" lists: the message's files, by their names.</summary>
+    public static IReadOnlyList<AttachmentChoice> Files(IEnumerable<AttachmentDto> attachments, IStringCatalog say) =>
+        Listed(attachments.Where(attachment => attachment.Kind == "file"), say);
+
+    private static List<AttachmentChoice> Listed(IEnumerable<AttachmentDto> targets, IStringCatalog say)
+    {
+        var all = targets.ToList();
+        var counts = all.Where(target => !HasOwnName(target))
+            .GroupBy(target => KindWord(target, say))
+            .ToDictionary(group => group.Key, group => group.Count());
+        var seen = new Dictionary<string, int>();
+        return [.. all.Select(target =>
+        {
+            if (HasOwnName(target))
+            {
+                return new AttachmentChoice(target, target.Name!);
+            }
+            var kind = KindWord(target, say);
+            seen[kind] = seen.GetValueOrDefault(kind) + 1;
+            var label = counts[kind] > 1 ? $"{kind} {seen[kind].ToString(CultureInfo.InvariantCulture)}" : kind;
+            return new AttachmentChoice(target, label);
+        })];
+    }
+
+    /// <summary>The kind's own word, from the catalogue every client shares.</summary>
+    public static string KindWord(AttachmentDto attachment, IStringCatalog say)
+    {
+        ArgumentNullException.ThrowIfNull(say);
+        var video = attachment.Kind == "video";
+        return attachment.Sticker ? say.Get("Sticker")
+            : video && attachment.Round ? say.Get("Video message")
+            : video && attachment.Animation ? say.Get("GIF")
+            : video ? say.Get("Video")
+            : attachment.Kind == "audio" ? say.Get("Audio")
+            : say.Get("Photo");
+    }
+
+    /// <summary>
+    /// What a chat's attachment is saved and shared as (#138): a file keeps its own name, cleaned; anything else is
+    /// <c>&lt;kind&gt; yyyy-MM-dd HH.mm.ss[ (n)].&lt;ext&gt;</c> — its kind's word, when the message was sent in this device's
+    /// zone, and from the second of a kind in one message on, its place among them.
+    /// </summary>
+    /// <param name="attachment">The one being saved.</param>
+    /// <param name="attachments">
+    /// Everything it was sent with — the message's attachments, or the viewer's album of its photos and videos. Counted per
+    /// kind, so the two count the same.
+    /// </param>
+    /// <param name="sentAt">When the message was sent.</param>
+    /// <param name="zone">The zone the time is written in: the device's, except under test.</param>
+    /// <param name="say">The catalogue the kind's word comes from.</param>
+    public static string SaveName(
+        AttachmentDto attachment, IEnumerable<AttachmentDto> attachments, DateTimeOffset sentAt, TimeZoneInfo zone,
+        IStringCatalog say)
+    {
+        if (HasOwnName(attachment))
+        {
+            return SafeFileName(attachment.Name!);
+        }
+        var kind = KindWord(attachment, say);
+        var siblings = attachments.Where(other => !HasOwnName(other) && KindWord(other, say) == kind).ToList();
+        var position = siblings.FindIndex(other => other.Id == attachment.Id) + 1;
+        var suffix = position > 1 ? $" ({position.ToString(CultureInfo.InvariantCulture)})" : string.Empty;
+        return SafeFileName($"{kind} {Timestamp(sentAt, zone)}{suffix}.{Extension(attachment)}");
+    }
+
+    /// <summary>When a message was sent, from its wire stamp — or now, for a stamp that is not one.</summary>
+    public static DateTimeOffset SentAt(MessageDto message) =>
+        Times.Instant(message.CreatedAt) is { } milliseconds
+            ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds)
+            : DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// <c>yyyy-MM-dd HH.mm.ss</c> in <paramref name="zone"/>: Gregorian, ASCII digits, and DOTS — <c>:</c> is not allowed in a
+    /// Windows file name. Every separator is quoted: in a custom format <c>:</c> and <c>/</c> are the culture's, and even
+    /// the invariant culture is not asked.
+    /// </summary>
+    public static string Timestamp(DateTimeOffset instant, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(instant, zone)
+            .ToString("yyyy'-'MM'-'dd' 'HH'.'mm'.'ss", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The extension for an attachment's type: every type the server accepts (<c>server/src/models.rs</c>, <c>ACCEPTED</c>),
+    /// so nothing is saved as something else; for a type it does not, the kind's usual one.
+    /// </summary>
+    public static string Extension(AttachmentDto attachment) =>
+        KnownExtension(attachment.Mime)
+        ?? (attachment.Kind == "video" ? "mp4" : attachment.Kind == "audio" ? "m4a" : "jpg");
+
+    private static string? KnownExtension(string? mime) =>
+        mime?.Split(';')[0].Trim().ToLowerInvariant() switch
         {
             "image/jpeg" => "jpg",
             "image/png" => "png",
-            "image/webp" => "webp",
             "image/heic" => "heic",
-            "video/quicktime" => "mov",
+            "image/heif" => "heif",
+            "image/webp" => "webp",
             "video/mp4" => "mp4",
-            "audio/mp4" => "m4a",
+            "video/quicktime" => "mov",
+            "audio/mp4" or "audio/m4a" or "audio/x-m4a" => "m4a",
             "audio/mpeg" => "mp3",
-            "audio/wav" => "wav",
             "audio/ogg" => "ogg",
-            _ => "bin",
+            "audio/aac" => "aac",
+            "audio/wav" or "audio/x-wav" => "wav",
+            _ => null,
         };
-        return $"{attachment.Kind}-{Math.Max(attachment.Id, 0)}.{extension}";
-    }
 
     /// <summary>
     /// A long name with its middle given up, so its start AND its extension stay readable. Counted in
