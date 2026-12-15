@@ -91,6 +91,25 @@ else; Save as… is in its menu.
   whose bytes never came now says so instead of doing nothing.
 - A file clicked in a thread opens in its app, as in the conversation, and a file no app can open says so.
 
+## Android (#184)
+
+- The rule and the name are in `util/AttachmentSaving.kt`, the phone's rule: `hasFile`, `offersGallery`,
+  `shareTarget`, `choices` and `fileName`. The cache's own name (`fallbackFileName`) reads the same extension table,
+  and names are cleaned by the same function.
+- Two places to save: the gallery (`Pictures/Family`, `Movies/Family`) takes photos, videos and GIFs, and
+  **Save to…** — the system's save screen, `ACTION_CREATE_DOCUMENT` — takes every kind, the person choosing the
+  folder. `data/repo/DocumentSaver.kt` copies into the document the screen made, and deletes it again when the bytes
+  never came; the chat and the thread both use it.
+- The long-press menu gains **Save to gallery** where the gallery takes it, **Save to…** on every message with a
+  file, and **Open with…** (the system's chooser) on a file. With several attachments a row opens a page of them —
+  Back, then one row each — the way Safety opens its page; it used to act on the first only. **Share** hands over the
+  first attachment with a file, never a location. A video message gets Share, as its full-screen viewer had; a voice
+  message keeps its one Save to….
+- The viewer's Save is a menu of the two; on a sticker or a video message, which the gallery does not take, it is
+  Save to…. A save to a folder says "Saved", as a gallery save says "Saved to gallery".
+- The thread screen opens a tapped file (it did nothing), its viewer has Save to… too, and every save, share and
+  refused permission there is said in a toast. "Saving…" is translated; it was hard-coded English.
+
 ## Windows (#185)
 
 - The rule is in `App.Logic/AttachmentFiles.cs`, where the tests reach it: `HasFile`, `ShareTarget`, `Choices`,
