@@ -91,6 +91,41 @@ else; Save as… is in its menu.
   whose bytes never came now says so instead of doing nothing.
 - A file clicked in a thread opens in its app, as in the conversation, and a file no app can open says so.
 
+## Windows (#185)
+
+- The rule is in `App.Logic/AttachmentFiles.cs`, where the tests reach it: `HasFile`, `ShareTarget`, `Choices`,
+  `Files`, `KindWord`, `SaveName`, `SentAt`, `Timestamp` and `Extension`. `MessageMenu` gains `Share` and
+  `OpenFile`, and its `Save` covers every attachment. `MediaAlbum` carries the send time, names the page on screen
+  and knows Ctrl+S.
+- The right-click menu gains **Save as…** for every attachment with a file, **Share…** for the first and
+  **Open file** for a file. With several, Save as… is a submenu of them. A voice or video message gets Save as… and
+  Share… too, as #185 asked, where the phone and the Mac give a recording no Share.
+- The picker opens in Downloads with the shared rule's name. After a save: "Saved" with **Show in folder**, which
+  opens File Explorer with the file selected, on the composer's line or in the viewer's bar, for 8 seconds. The save's
+  result used to be thrown away.
+- The viewer's Save… is also Ctrl+S. A failed save or share is said in its bar; it used to go through the page-load
+  failure, which on a video message showed "Try again".
+- A click on a file OPENS it in its app, from a copy in `%TEMP%\FamilyConnect\opened\<id>`, and a file no app opens
+  says so. At launch, the last session's share copies and opened files are removed, with the loose files Open used
+  to write at the folder's root — only those: `prepared\` and `round\` hold the sources of sends still queued.
+
+## Linux (#186)
+
+- The rule is in `fc-logic/src/attachment_files.rs`, the Windows rule without Share: `has_file`, `has_own_name`,
+  `choices`, `files`, `kind_word`, `save_name`, `sent_at`, `timestamp` and `extension`. `message_menu` gains
+  `OpenFile`, and its `Save` covers every message with a file.
+- The right-click menu gains **Save…** for every attachment with a file, and **Open file** for a file. With several,
+  each is a submenu of them; Save… used to save the first attachment only. `win.message-save` and the new
+  `win.message-open-file` carry `(xx)`: the message's id and the attachment's. No Share (D12).
+- The dialog starts in Downloads (`G_USER_DIRECTORY_DOWNLOAD`) with the shared rule's name. After a save: a "Saved"
+  toast with **Show in Files** (`gtk::FileLauncher::open_containing_folder`), over the conversation, the thread or
+  the viewer; the conversation and the thread gained an `adw::ToastOverlay` for it. A save that worked used to say
+  nothing.
+- The viewer's Save… is also Ctrl+S.
+- A file row's Open button said the catalogue's "Open", which is the join policy's ADJECTIVE ("Offen", "Ouverte");
+  it now says Open file. An open that fails says "Couldn't open that file." — it said "Couldn't save that file", or
+  nothing when no app took it.
+
 ## Web (#187)
 
 - The rule is `fc_text::saving` in the shared text crate, so CI tests it natively; the web client's own tests need a
