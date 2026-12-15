@@ -560,10 +560,14 @@ pub fn bubble(props: &BubbleProps) -> Html {
             }
         })
     };
+    // When it was sent: what a download is named after (#187) — or now, for
+    // one with no stamp yet.
+    let sent_at = crate::saving::sent_at(&message.created_at);
     // A RECORDING'S MENU (the approved design for #79): a voice message or a
     // video message has no words — no Copy, no Edit — and offers what a
-    // recording has instead: its text, its speed (voice), Save, and Open
-    // Full Screen (video). Every other message's menu is as it was.
+    // recording has instead: its text, its speed (voice), Download, and Open
+    // Full Screen (video). Every other message's menu ends with what its
+    // attachments offer (#187).
     let recording = message
         .voice_note()
         .map(|attachment| (attachment.clone(), false))
@@ -621,17 +625,17 @@ pub fn bubble(props: &BubbleProps) -> Html {
                 Callback::from(move |_: MouseEvent| {
                     menu_open.set(false);
                     let Some(loader) = loader.clone() else { return };
-                    let on_action = on_action.clone();
-                    let file = crate::views::attachments::file_name(&attachment);
-                    loader.load(
+                    // A recording is its message's one attachment.
+                    let name = crate::saving::save_name(
+                        &attachment,
+                        std::slice::from_ref(&attachment),
+                        sent_at,
+                    );
+                    crate::saving::download_original(
+                        &loader,
                         attachment.id,
-                        crate::media::Variant::Original,
-                        Callback::from(move |url: Option<String>| match url {
-                            Some(url) => crate::media::download(&url, &file),
-                            None => on_action.emit(Action::Fail(
-                                t("The file could not be downloaded.").to_string(),
-                            )),
-                        }),
+                        name,
+                        on_action.reform(Action::Fail),
                     );
                 })
             };
@@ -639,7 +643,7 @@ pub fn bubble(props: &BubbleProps) -> Html {
             html! {
                 // The viewer, with scrubbing (S5.4).
                 <button role="menuitem"
-                    onclick={act(Action::OpenViewer { items: vec![attachment.clone()], index: 0 })}>
+                    onclick={act(Action::OpenViewer { items: vec![attachment.clone()], index: 0, sent_at })}>
                     { t("Open Full Screen") }
                 </button>
             }
@@ -654,7 +658,7 @@ pub fn bubble(props: &BubbleProps) -> Html {
                             <span class="menu-value" aria-hidden="true">{ speed_now.clone() }</span>
                         </button>
                     }
-                    <button role="menuitem" onclick={save}>{ t("Save…") }</button>
+                    <button role="menuitem" onclick={save}>{ t("Download") }</button>
                     { full_screen.unwrap_or_default() }
                 </>
             }
@@ -724,6 +728,79 @@ pub fn bubble(props: &BubbleProps) -> Html {
         // The reader's habits join the six (#135, #152): read here, as the
         // menu opens, so the row follows the last reaction counted.
         let extras = crate::session::reaction_extras(me);
+        // What the attachments offer (#187), a recording's Download aside:
+        // Download for each attachment with a file — a list of them, under
+        // the word, for several — and Share… for the first, where the
+        // browser can share files and this tab already holds its bytes
+        // (share() must run inside the click). A location gets neither.
+        let attachment_items = recording.is_none().then(|| {
+            let attachments = message.attachments();
+            let facts: Vec<_> = attachments.iter().map(crate::saving::facts).collect();
+            let offers = fc_text::saving::offers(&facts, true);
+            let download = |attachment_id: i64| {
+                let menu_open = menu_open.clone();
+                let loader = loader.clone();
+                let on_action = props.on_action.clone();
+                let siblings = attachments.to_vec();
+                Callback::from(move |_: MouseEvent| {
+                    menu_open.set(false);
+                    let (Some(loader), Some(attachment)) = (
+                        loader.clone(),
+                        siblings.iter().find(|a| a.id == attachment_id),
+                    ) else {
+                        return;
+                    };
+                    let name = crate::saving::save_name(attachment, &siblings, sent_at);
+                    crate::saving::download_original(
+                        &loader,
+                        attachment_id,
+                        name,
+                        on_action.reform(Action::Fail),
+                    );
+                })
+            };
+            let share = offers
+                .share
+                .and_then(|id| attachments.iter().find(|a| a.id == id))
+                .filter(|target| {
+                    crate::saving::can_share_files(target.mime.as_deref().unwrap_or_default())
+                })
+                .and_then(|target| {
+                    let loader = loader.clone()?;
+                    let blob = crate::saving::held_original(&loader, target.id)?;
+                    let name = crate::saving::save_name(target, attachments, sent_at);
+                    let mime = target.mime.clone().unwrap_or_default();
+                    let menu_open = menu_open.clone();
+                    let on_action = props.on_action.clone();
+                    Some(Callback::from(move |_: MouseEvent| {
+                        menu_open.set(false);
+                        crate::saving::share(&blob, &name, &mime, on_action.reform(Action::Fail));
+                    }))
+                });
+            html! {
+                <>
+                    if let Some(share) = share {
+                        <button role="menuitem" onclick={share}>{ t("Share…") }</button>
+                    }
+                    { match offers.download.as_slice() {
+                        [] => Html::default(),
+                        [only] => html! {
+                            <button role="menuitem" onclick={download(only.id)}>{ t("Download") }</button>
+                        },
+                        several => html! {
+                            <>
+                                <div class="menu-section">{ t("Download") }</div>
+                                { for several.iter().map(|choice| html! {
+                                    <button role="menuitem" onclick={download(choice.id)}>
+                                        { choice.label.clone() }
+                                    </button>
+                                }) }
+                            </>
+                        },
+                    } }
+                </>
+            }
+        });
         let blocked_sender = props.blocked.contains(&message.sender_id);
         let failed = props.failed.is_some();
         let client_msg_id = message.client_msg_id.clone().unwrap_or_default();
@@ -773,6 +850,9 @@ pub fn bubble(props: &BubbleProps) -> Html {
                 }
                 if let Some(add_fact) = add_fact {
                     <button role="menuitem" onclick={add_fact}>{ t("Add to Family Facts") }</button>
+                }
+                if acked {
+                    { attachment_items.unwrap_or_default() }
                 }
                 if failed {
                     <button role="menuitem" onclick={act(Action::Retry(client_msg_id.clone()))}>{ t("Try Again") }</button>
@@ -989,14 +1069,14 @@ pub fn bubble(props: &BubbleProps) -> Html {
                     my_user_id={me}
                     {mine}
                     sending={!acked && props.failed.is_none()}
-                    on_open={props.on_action.reform(|attachment| Action::OpenViewer { items: vec![attachment], index: 0 })}
+                    on_open={props.on_action.reform(move |attachment| Action::OpenViewer { items: vec![attachment], index: 0, sent_at })}
                     transcribing={transcribing.clone()}
                 />
             } else if !message.attachments().is_empty() {
                 <AttachmentStack
                     attachments={message.attachments().to_vec()}
                     mine={mine && !media_only}
-                    on_open={props.on_action.reform(|(items, index)| Action::OpenViewer { items, index })}
+                    on_open={props.on_action.reform(move |(items, index)| Action::OpenViewer { items, index, sent_at })}
                     on_notice={props.on_action.reform(Action::Fail)}
                     {transcribing}
                     my_user_id={me}
@@ -2428,7 +2508,7 @@ mod tests {
         settle().await;
         assert!(actions.borrow().iter().any(|action| matches!(
             action,
-            Action::OpenViewer { items, index: 0 } if items.len() == 1 && items[0].id == 94
+            Action::OpenViewer { items, index: 0, .. } if items.len() == 1 && items[0].id == 94
         )));
         assert!(
             root.query_selector(".menu").unwrap().is_none(),
@@ -2639,12 +2719,13 @@ mod tests {
     }
 
     /// A RECORDING'S MENU (the approved design for #79): a voice message
-    /// offers the reactions, Reply, Show text, Playback speed, Save… and
+    /// offers the reactions, Reply, Show text, Playback speed, Download and
     /// Report… — and NO Copy or Edit, there being no words; its speed goes
     /// 1× → 1.5× → 2× in place, the menu staying open on the new value, and
-    /// is the device's own. A video message offers Save… and Open Full
+    /// is the device's own. A video message offers Download and Open Full
     /// Screen and no speed. A message with words keeps the menu it had, and
-    /// a voice note WITH a caption is such a message.
+    /// a voice note WITH a caption is such a message — whose sound is
+    /// downloaded like any attachment (#187).
     #[wasm_bindgen_test]
     async fn a_recordings_menu_offers_what_a_recording_has_and_nothing_a_text_has() {
         let speed_was = crate::session::voice_speed();
@@ -2664,7 +2745,7 @@ mod tests {
         click(&root, ".more");
         settle().await;
         let rows = labels(&root, ".menu [role=menuitem]");
-        for wanted in ["Reply", "Show text", "Save…", "Report…"] {
+        for wanted in ["Reply", "Show text", "Download", "Report…"] {
             assert!(rows.contains(&wanted.to_string()), "{wanted}: {rows:?}");
         }
         assert!(
@@ -2722,14 +2803,14 @@ mod tests {
         handle.destroy();
         root.remove();
 
-        // A video message: Save… and Open Full Screen, no speed.
+        // A video message: Download and Open Full Screen, no speed.
         let mut circle = message(1602, ANNA, "");
         circle.attachments = Some(vec![round_video(97, true)]);
         let (root, handle) = render(props(circle, actions.clone())).await;
         click(&root, ".more");
         settle().await;
         let rows = labels(&root, ".menu [role=menuitem]");
-        for wanted in ["Reply", "Save…", "Open Full Screen", "Report…"] {
+        for wanted in ["Reply", "Download", "Open Full Screen", "Report…"] {
             assert!(rows.contains(&wanted.to_string()), "{wanted}: {rows:?}");
         }
         assert!(root
@@ -2742,18 +2823,19 @@ mod tests {
         handle.destroy();
         root.remove();
 
-        // Words: the menu it always had — Copy, no recording items.
+        // Words: the menu it always had — Copy, no recording items; a sound
+        // beside them is downloaded as any attachment is (#187).
         for (id, attachments) in [(1603, None), (1604, Some(vec![recording(98, "audio/mp4")]))] {
             let mut words = message(id, ANNA, "Dinner?");
+            let sound = attachments.is_some();
             words.attachments = attachments;
             let (root, handle) = render(props(words, actions.clone())).await;
             click(&root, ".more");
             settle().await;
             let rows = labels(&root, ".menu [role=menuitem]");
             assert!(rows.contains(&"Copy".to_string()), "{rows:?}");
-            for never in ["Save…", "Show text"] {
-                assert!(!rows.contains(&never.to_string()), "{never}: {rows:?}");
-            }
+            assert_eq!(rows.contains(&"Download".to_string()), sound, "{rows:?}");
+            assert!(!rows.contains(&"Show text".to_string()), "{rows:?}");
             assert!(root
                 .query_selector(".menu .menu-value-row")
                 .unwrap()
@@ -2762,5 +2844,68 @@ mod tests {
             root.remove();
         }
         crate::session::set_voice_speed(speed_was);
+    }
+
+    /// What a message's attachments offer (#187): Download for every
+    /// attachment with a file — under the word as a heading, each by its
+    /// name or its numbered kind, when there are several — and nothing for a
+    /// location, which has no file.
+    #[wasm_bindgen_test]
+    async fn every_attachment_with_a_file_is_downloaded_from_the_menu() {
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let photo = |id: i64| crate::model::Attachment {
+            id,
+            kind: "photo".into(),
+            mime: Some("image/jpeg".into()),
+            ..Default::default()
+        };
+        let file = crate::model::Attachment {
+            id: 1703,
+            kind: "file".into(),
+            mime: Some("application/pdf".into()),
+            name: Some("Plan.pdf".into()),
+            ..Default::default()
+        };
+        let place = crate::model::Attachment {
+            id: 1704,
+            kind: "location".into(),
+            latitude: Some(51.5),
+            longitude: Some(-0.1),
+            ..Default::default()
+        };
+        let menu = |attachments: Vec<crate::model::Attachment>, id: i64| {
+            let actions = actions.clone();
+            async move {
+                let mut sent = message(id, ANNA, "");
+                sent.attachments = Some(attachments);
+                let (root, handle) = render(props(sent, actions)).await;
+                click(&root, ".more");
+                settle().await;
+                let rows = labels(&root, ".menu [role=menuitem]");
+                let headings = labels(&root, ".menu .menu-section");
+                handle.destroy();
+                root.remove();
+                (rows, headings)
+            }
+        };
+
+        let (rows, headings) = menu(vec![photo(1711)], 1701).await;
+        assert!(rows.contains(&"Download".to_string()), "{rows:?}");
+        assert!(!headings.contains(&"Download".to_string()), "{headings:?}");
+
+        let (rows, headings) = menu(
+            vec![photo(1712), photo(1713), file.clone(), place.clone()],
+            1702,
+        )
+        .await;
+        assert!(headings.contains(&"Download".to_string()), "{headings:?}");
+        for wanted in ["Photo 1", "Photo 2", "Plan.pdf"] {
+            assert!(rows.contains(&wanted.to_string()), "{wanted}: {rows:?}");
+        }
+        assert!(!rows.contains(&"Download".to_string()), "{rows:?}");
+
+        let (rows, headings) = menu(vec![place], 1705).await;
+        assert!(!rows.contains(&"Download".to_string()), "{rows:?}");
+        assert!(!headings.contains(&"Download".to_string()), "{headings:?}");
     }
 }

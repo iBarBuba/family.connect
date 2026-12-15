@@ -581,6 +581,16 @@
       "sr-Latn": "Tvoj odgovor nije mogao da se pošalje.",
       "zh-Hans": "无法发送你的选择。"
     },
+    "Couldn't share that file.": {
+      "de": "Diese Datei konnte nicht geteilt werden.",
+      "es": "No se pudo compartir ese archivo.",
+      "fr": "Impossible de partager ce fichier.",
+      "ja": "このファイルを共有できませんでした。",
+      "ru": "Не удалось поделиться этим файлом.",
+      "sr": "Та датотека није подељена.",
+      "sr-Latn": "Ta datoteka nije podeljena.",
+      "zh-Hans": "无法分享该文件。"
+    },
     "Delete the family?": {
       "de": "Familie löschen?",
       "es": "¿Eliminar la familia?",
@@ -611,6 +621,16 @@
       "sr": "Одбаци",
       "sr-Latn": "Odbaci",
       "zh-Hans": "丢弃"
+    },
+    "Download": {
+      "de": "Herunterladen",
+      "es": "Descargar",
+      "fr": "Télécharger",
+      "ja": "ダウンロード",
+      "ru": "Скачать",
+      "sr": "Преузми",
+      "sr-Latn": "Preuzmi",
+      "zh-Hans": "下载"
     },
     "Earlier messages": {
       "de": "Frühere Nachrichten",

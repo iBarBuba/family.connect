@@ -191,6 +191,9 @@ pub enum Action {
     OpenViewer {
         items: Vec<Attachment>,
         index: usize,
+        /// When the message (or the note) was sent, in milliseconds since
+        /// the epoch: what Download names the file after (#187).
+        sent_at: Option<i64>,
     },
     StepViewer(usize),
     CloseViewer,
@@ -1418,9 +1421,19 @@ impl Actions {
                     }
                 });
             }
-            Action::OpenViewer { items, index } => {
+            Action::OpenViewer {
+                items,
+                index,
+                sent_at,
+            } => {
                 if !items.is_empty() {
-                    live.now(|state| state.viewing = Some(Viewing { items, index }));
+                    live.now(|state| {
+                        state.viewing = Some(Viewing {
+                            items,
+                            index,
+                            sent_at,
+                        })
+                    });
                 }
             }
             Action::StepViewer(index) => {
