@@ -2678,6 +2678,11 @@ fn note_sheet(props: &SheetProps) -> Html {
     // An event's backdrop, as a banner over the note that is open: on the
     // wall it is the card's ground, and here it is the picture the family
     // asked for, big enough to look at (docs/protocol.md, "Board").
+    let note_sent_at = props
+        .note
+        .as_ref()
+        .and_then(|note| note.created_at.as_deref())
+        .and_then(crate::saving::sent_at);
     let event_banner = props
         .note
         .as_ref()
@@ -2686,11 +2691,13 @@ fn note_sheet(props: &SheetProps) -> Html {
         .map(|attachment| {
             let on_action = props.on_action.clone();
             let items = vec![attachment.clone()];
+            // The note's own time: what a download from the viewer is named after.
+            let sent_at = note_sent_at;
             html! {
                 <button
                     class="sheet-banner"
                     aria-label={t("View the photo")}
-                    onclick={Callback::from(move |_: MouseEvent| on_action.emit(Action::OpenViewer { items: items.clone(), index: 0 }))}
+                    onclick={Callback::from(move |_: MouseEvent| on_action.emit(Action::OpenViewer { items: items.clone(), index: 0, sent_at }))}
                 >
                     <NoteBackdrop {attachment} />
                 </button>
@@ -2705,11 +2712,13 @@ fn note_sheet(props: &SheetProps) -> Html {
         .map(|attachment| {
             let on_action = props.on_action.clone();
             let items = vec![attachment.clone()];
+            // The note's own time: what a download from the viewer is named after.
+            let sent_at = note_sent_at;
             html! {
                 <button
                     class="sheet-picture"
                     aria-label={t("View the photo")}
-                    onclick={Callback::from(move |_: MouseEvent| on_action.emit(Action::OpenViewer { items: items.clone(), index: 0 }))}
+                    onclick={Callback::from(move |_: MouseEvent| on_action.emit(Action::OpenViewer { items: items.clone(), index: 0, sent_at }))}
                 >
                     <NotePicture {attachment} />
                 </button>

@@ -348,27 +348,6 @@ pub fn middle_truncate(name: &str, room: usize) -> String {
     format!("{start}…{end}")
 }
 
-/// What a download is saved as: the attachment's name, or one made from
-/// its kind and type.
-pub fn file_name(attachment: &Attachment) -> String {
-    if let Some(name) = attachment.name.as_deref().filter(|name| !name.is_empty()) {
-        return name.to_string();
-    }
-    let extension = match attachment.mime.as_deref().map(media::essence).as_deref() {
-        Some("image/jpeg") => "jpg",
-        Some("image/png") => "png",
-        Some("image/heic") => "heic",
-        Some("video/quicktime") => "mov",
-        Some("video/mp4") => "mp4",
-        Some("audio/mp4") => "m4a",
-        Some("audio/mpeg") => "mp3",
-        Some("audio/wav") => "wav",
-        Some("audio/ogg") => "ogg",
-        _ => "bin",
-    };
-    format!("{}-{}.{extension}", attachment.kind, attachment.id.max(0))
-}
-
 #[derive(Properties, PartialEq)]
 struct FileRowProps {
     attachment: Attachment,
@@ -376,7 +355,10 @@ struct FileRowProps {
     on_notice: Callback<String>,
 }
 
-/// A document: its name and its size, and a click that saves it.
+/// A document: its name and its size, and a click that downloads it under
+/// its own name, cleaned (`fc_text::saving`, #187) — at once when this tab
+/// already has the bytes, so the click is still live; "Preparing…" while it
+/// fetches them otherwise.
 #[function_component(FileRow)]
 fn file_row(props: &FileRowProps) -> Html {
     let loader = use_context::<MediaLoader>();
@@ -395,10 +377,17 @@ fn file_row(props: &FileRowProps) -> Html {
             if *busy {
                 return;
             }
+            // A file is its message's only file-row of its name, and keeps
+            // it: no send time or siblings can change what it is called.
+            let file =
+                crate::saving::save_name(&attachment, std::slice::from_ref(&attachment), None);
+            if let Some(url) = loader.get(attachment.id, Variant::Original) {
+                download(&url, &file);
+                return;
+            }
             busy.set(true);
             let busy = busy.clone();
             let on_notice = on_notice.clone();
-            let file = file_name(&attachment);
             loader.load(
                 attachment.id,
                 Variant::Original,
@@ -1162,29 +1151,31 @@ mod tests {
         assert!(cut.contains('…'));
     }
 
+    /// The web's attachments, through the shared rule (`fc_text::saving`,
+    /// whose own tests hold every vector): a file keeps its name, anything
+    /// else is its kind and the send time.
     #[wasm_bindgen_test]
     fn a_download_is_named_for_what_it_is() {
+        fc_text::i18n::use_lang(fc_text::i18n::Lang::En);
         let named = Attachment {
             id: 9,
             kind: "file".into(),
             name: Some("receipts.pdf".into()),
             ..Attachment::default()
         };
-        assert_eq!(file_name(&named), "receipts.pdf");
+        let sent = crate::saving::sent_at("2026-12-15T08:00:12Z");
+        assert_eq!(sent, Some(1_797_321_612_000));
+        assert_eq!(crate::saving::save_name(&named, &[], sent), "receipts.pdf");
         let photo = Attachment {
             id: 34,
             kind: "photo".into(),
-            mime: Some("image/jpeg".into()),
+            mime: Some("image/webp".into()),
             ..Attachment::default()
         };
-        assert_eq!(file_name(&photo), "photo-34.jpg");
-        let clip = Attachment {
-            id: 35,
-            kind: "video".into(),
-            mime: Some("video/quicktime".into()),
-            ..Attachment::default()
-        };
-        assert_eq!(file_name(&clip), "video-35.mov");
+        let named_photo = crate::saving::save_name(&photo, &[], sent);
+        assert!(named_photo.starts_with("Photo 2026-12-1"), "{named_photo}");
+        assert!(named_photo.ends_with(".webp"), "{named_photo}");
+        assert_eq!(crate::saving::sent_at("yesterday"), None);
     }
 
     #[derive(Properties, PartialEq)]

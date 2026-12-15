@@ -34,6 +34,7 @@ mod pack;
 mod prep;
 mod recorder;
 mod round_video;
+mod saving;
 mod session;
 mod socket;
 mod staged;
@@ -490,7 +491,9 @@ fn app() -> Html {
             <Viewer
                 items={viewing.items}
                 index={viewing.index}
+                sent_at={viewing.sent_at}
                 on_step={on_action.reform(Action::StepViewer)}
+                on_notice={on_action.reform(Action::Fail)}
                 on_close={on_action.reform(|_: ()| Action::CloseViewer)}
             />
         }

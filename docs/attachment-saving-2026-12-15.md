@@ -91,6 +91,20 @@ else; Save as… is in its menu.
   whose bytes never came now says so instead of doing nothing.
 - A file clicked in a thread opens in its app, as in the conversation, and a file no app can open says so.
 
+## Web (#187)
+
+- The rule is `fc_text::saving` in the shared text crate, so CI tests it natively; the web client's own tests need a
+  browser. `web/src/saving.rs` applies it to the tab's attachments and bytes.
+- The ⋯ menu gains **Download** for every attachment with a file. With several, the word is a heading over them, each
+  by its name or its numbered kind: the web's menus have no submenus. **Share…** is for the first, and shows only where
+  the browser can share files (`navigator.canShare({files})`) and the tab already holds the bytes: `share()` has to run
+  inside the click. A recording keeps its one Download and no Share, as on the phone. A location gets neither.
+- The viewer's Save… is now **Download**, with Share… beside it on the same terms.
+- A download is named by the shared rule. The old name rule gave WebP, HEIF and `audio/m4a` the extension `.bin`.
+- A file row downloads at once when the tab has the bytes, while the click is still live; otherwise when they arrive.
+- Afterwards: the browser's own download list. A download or a share that fails says so under the composer;
+  dismissing the share sheet is not a failure.
+
 ## Later
 
 - "Save all" for an album.

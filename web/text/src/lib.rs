@@ -91,6 +91,9 @@
 //!   what a press, a hold, a slide and a release do to a voice recording, and
 //!   a round video's length and size — the rules every port is held to by the
 //!   oracle's vectors.
+//! - [`saving`] — saving a chat's attachments (#138, #187): what can be
+//!   downloaded or shared, what a menu lists for several, and the saved
+//!   file's name — the rule and the vectors every client shares.
 //! - [`waveform`] — a voice note's waveform (#79): 48 levels the sender
 //!   computes from its metered peaks and uploads as 48 hex digits, how they
 //!   are parsed, the placeholder for audio without one, and how a bubble
@@ -131,6 +134,7 @@ pub mod pack;
 pub mod paid;
 pub mod reactions;
 pub mod record;
+pub mod saving;
 pub mod sound_mix;
 pub mod transcode;
 pub mod transcript;
