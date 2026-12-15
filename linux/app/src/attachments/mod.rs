@@ -63,7 +63,13 @@ pub fn install(shell: &Rc<Shell>) {
     crate::services::files::wipe_dir(&shell.paths.cache_dir().join(saving::OPENED_FOLDER));
     // A circle's "Open Full Screen" (P3's expand control): the viewer, round, on that one item.
     crate::media::circle::set_open_viewer(Rc::new(|message: &MessageDto, attachment| {
-        crate::viewer::open(vec![attachment.clone()], 0, true, (message.id, 0));
+        crate::viewer::open(
+            vec![attachment.clone()],
+            0,
+            true,
+            (message.id, 0),
+            fc_logic::attachment_files::sent_at(message),
+        );
     }));
 }
 

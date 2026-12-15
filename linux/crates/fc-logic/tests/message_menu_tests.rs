@@ -1,7 +1,7 @@
 //! `MessageMenuTests`: a message's context menu (the approved design of 2026-10-05) — a voice or
 //! video message offers what does something for a recording — reactions, Reply, Show text, Playback
-//! speed, Save…, Open Full Screen — and never Copy, Edit or anything about text it does not have;
-//! every other message's menu is exactly what it was.
+//! speed, Save…, Open Full Screen — and never Copy, Edit or anything about text it does not have.
+//! Every other message's menu ends with what its attachments offer (#186): Open file, Save….
 
 use fc_core::protocol::{ApiError, AttachmentDto, CallRecordDto, MessageDto, error_codes};
 use fc_logic::message_menu::{self, MessageAction, RecordingKind, TextItem};
@@ -42,6 +42,26 @@ fn photo() -> AttachmentDto {
         width: Some(600),
         height: Some(800),
         ..AttachmentDto::new(50, "photo")
+    }
+}
+
+/// `new AttachmentDto(60, "file", "application/pdf", 2000, Name: "Invoice.pdf")`.
+fn pdf() -> AttachmentDto {
+    AttachmentDto {
+        mime: Some("application/pdf".to_string()),
+        size: Some(2000),
+        name: Some("Invoice.pdf".to_string()),
+        ..AttachmentDto::new(60, "file")
+    }
+}
+
+/// `new AttachmentDto(70, "location", "application/json", Latitude: 51.5, Longitude: -0.1)`.
+fn place() -> AttachmentDto {
+    AttachmentDto {
+        mime: Some("application/json".to_string()),
+        latitude: Some(51.5),
+        longitude: Some(-0.1),
+        ..AttachmentDto::new(70, "location")
     }
 }
 
@@ -119,7 +139,7 @@ fn any_other_message_keeps_its_menu() {
         message_menu::recording(&message("", None, vec![flat]))
     );
     assert_eq!(
-        vec![Reply, React, Copy, Edit],
+        vec![Reply, React, Copy, Edit, Save],
         message_menu::actions(
             &message("Listen to this", None, vec![voice()]),
             true,
@@ -137,11 +157,63 @@ fn any_other_message_keeps_its_menu() {
         message_menu::actions(&message("hi", Some(3), vec![]), true, true, false, false)
     );
     assert_eq!(
-        vec![Reply, React],
+        vec![Reply, React, Save],
         message_menu::actions(
             &message("", None, vec![photo()]),
             false,
             false,
+            false,
+            false
+        )
+    );
+}
+
+// ---- what the attachments offer (#186) -----------------------------------------------------------
+
+/// A file opens from its menu as from its row's button, and saves like everything with bytes.
+#[test]
+fn a_file_opens_and_saves() {
+    assert_eq!(
+        vec![Reply, React, OpenFile, Save],
+        message_menu::actions(&message("", None, vec![pdf()]), false, false, false, false)
+    );
+}
+
+/// A location has no bytes — the server answers 400 for them — so it offers neither.
+#[test]
+fn a_location_offers_no_save_or_open() {
+    assert_eq!(
+        vec![Reply, React],
+        message_menu::actions(
+            &message("", None, vec![place()]),
+            false,
+            false,
+            false,
+            false
+        )
+    );
+    // Beside a photo, the photo's.
+    assert_eq!(
+        vec![Reply, React, Save],
+        message_menu::actions(
+            &message("", None, vec![place(), photo()]),
+            false,
+            false,
+            false,
+            false
+        )
+    );
+}
+
+/// On the thread's panel too: Save… is not the chat's alone, as Edit is.
+#[test]
+fn the_thread_panel_saves_too() {
+    assert_eq!(
+        vec![Reply, React, Copy, OpenFile, Save],
+        message_menu::actions(
+            &message("the bill", Some(3), vec![pdf()]),
+            true,
+            true,
             false,
             false
         )

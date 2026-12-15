@@ -118,9 +118,12 @@ impl ThreadDialog {
         composer_box.set_margin_start(inset);
         composer_box.set_margin_end(inset);
         column.append(&composer_box);
+        // "Saved" and what an attachment door could not do, over the thread (#186).
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&column));
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        view.set_content(Some(&column));
+        view.set_content(Some(&toasts));
         dialog.set_child(Some(&view));
         // Its rows' menus.
         let group = gio::SimpleActionGroup::new();
@@ -449,9 +452,21 @@ impl MessageActions for ThreadDialog {
             page.playback_speed(message_id);
         }
     }
-    fn save(&self, message_id: i64) {
-        if let Some(message) = self.message(message_id) {
-            safety::save_attachment(&self.dialog, &message);
+    fn save(&self, message_id: i64, attachment_id: i64) {
+        if let Some(message) = self.message(message_id)
+            && let Some(attachment) = message.media().iter().find(|a| a.id == attachment_id)
+        {
+            // Said over the thread: its timeline sits inside the dialog's toasts.
+            let anchor = self.timeline.widget().clone().upcast::<gtk::Widget>();
+            crate::attachments::saving::save_from(&anchor, &message, attachment);
+        }
+    }
+    fn open_file(&self, message_id: i64, attachment_id: i64) {
+        if let Some(message) = self.message(message_id)
+            && let Some(attachment) = message.media().iter().find(|a| a.id == attachment_id)
+        {
+            let anchor = self.timeline.widget().clone().upcast::<gtk::Widget>();
+            crate::attachments::saving::open_from(&anchor, attachment);
         }
     }
     fn open_full_screen(&self, message_id: i64) {

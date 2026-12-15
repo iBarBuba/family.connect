@@ -1,9 +1,10 @@
 //! A message's context menu, item by item (the approved design of 2026-10-05: "Long-press menu on a
 //! voice or video message") — a port of `MessageMenu.cs`. A RECORDING has nothing to copy, edit or
 //! select — its menu is the reactions first, then Reply, the thread, Show text, Playback speed for
-//! a voice message, Save… and Open Full Screen for a video message (the order every client draws) —
-//! and every other message's menu is exactly what it always was. The Safety group (Report…, Block)
-//! follows all of these, and is the view's.
+//! a voice message, Save… and Open Full Screen for a video message (the order every client draws).
+//! Every other message's menu ends with what its attachments offer (#138, #186): Open file for a
+//! file, Save… for anything with bytes — never on a location, which has none. Linux keeps no Share
+//! (D12). The Safety group (Report…, Block) follows all of these, and is the view's.
 
 use fc_core::protocol::{ApiError, MessageDto};
 
@@ -24,7 +25,10 @@ pub enum MessageAction {
     React,
     ShowText,
     PlaybackSpeed,
+    /// "Save…": any attachment with a file (#186) — a list of them first when there are several.
     Save,
+    /// "Open file": a file attachment, in whatever opens it here — what its row's button does too.
+    OpenFile,
     OpenFullScreen,
     Copy,
     /// "Add to Family Facts": the message's words, to edit and save as one of the family's facts.
@@ -135,6 +139,14 @@ pub fn actions(
     }
     if !in_thread && may_edit {
         ordinary.push(MessageAction::Edit);
+    }
+    // What the attachments offer, last: the words' items first, as on the Mac and Windows.
+    let media = message.media();
+    if media.iter().any(|attachment| attachment.kind == "file") {
+        ordinary.push(MessageAction::OpenFile);
+    }
+    if media.iter().any(crate::attachment_files::has_file) {
+        ordinary.push(MessageAction::Save);
     }
     ordinary
 }

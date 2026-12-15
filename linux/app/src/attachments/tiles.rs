@@ -44,7 +44,7 @@ pub fn tile(message: &MessageDto, attachment: &AttachmentDto, look: &TileLook) -
     match attachment.kind.as_str() {
         "location" => super::location::card(message, attachment, look.own),
         "file" | "audio" => {
-            let row = super::file_row::row(attachment, look.own);
+            let row = super::file_row::row(message, attachment, look.own);
             super::drag_out::attach(&row, attachment);
             row
         }
@@ -310,6 +310,7 @@ fn media_tile(message: &MessageDto, attachment: &AttachmentDto, look: &TileLook)
             0,
             false,
             (message_held.id, 0),
+            fc_logic::attachment_files::sent_at(&message_held),
         ),
     });
     frame.upcast()
