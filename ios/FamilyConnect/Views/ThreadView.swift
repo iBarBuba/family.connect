@@ -24,6 +24,9 @@
 //  Android counterpart: ui/thread/ThreadScreen.kt
 //
 
+#if os(iOS)
+import QuickLook
+#endif
 import SwiftData
 import SwiftUI
 
@@ -60,6 +63,9 @@ struct ThreadView: View {
     @Environment(\.openWindow) private var openWindow
     #else
     @State private var viewingAlbum: AttachmentAlbum?
+    /// A file from the chain on its way to Quick Look, as in the chat
+    /// (#138 — a tap on a file here did nothing).
+    @State private var previewedFile: URL?
     #endif
     /// A sticker in the chain, shown larger — the chat's own small sheet,
     /// on both platforms.
@@ -110,6 +116,7 @@ struct ThreadView: View {
         .sheet(item: $viewingAlbum) { album in
             AttachmentViewer(album: album)
         }
+        .quickLookPreview($previewedFile)
         #endif
         .sheet(item: $viewingSticker) { sticker in
             StickerViewer(attachment: sticker)
@@ -336,21 +343,33 @@ struct ThreadView: View {
 
     /// Photos and videos open in the viewer, paged through the message's
     /// media exactly as in the chat — the phone's sheet, the Mac's own
-    /// resizable window. A file has nothing to open here.
+    /// resizable window. A file opens in Quick Look on the phone, as in the
+    /// chat (#138).
     private func open(_ attachment: AttachmentDTO, of message: MessageSnapshot) {
         // A sticker is not a page of the photo viewer (StickerViewer).
         if MessagePresentation.isSticker(message) {
             viewingSticker = attachment
             return
         }
-        guard !attachment.isFile else { return }
+        guard !attachment.isFile else {
+            #if !os(macOS)
+            Task {
+                guard let url = await coordinator.localFileURL(for: attachment) else {
+                    composerNotice = String(localized: "Couldn't download that file.")
+                    return
+                }
+                previewedFile = url
+            }
+            #endif
+            return
+        }
         // A video message's "Open Full Screen" (#79, S5.4): whatever plays
         // in place lets go before the viewer plays it.
         if MessagePresentation.isRoundVideo(message) { NowPlaying.shared.pauseAll() }
         let media = AttachmentAlbum.media(of: message.attachments)
         guard !media.isEmpty else { return }
         let index = media.firstIndex { $0.id == attachment.id } ?? 0
-        let album = AttachmentAlbum(items: media, index: index)
+        let album = AttachmentAlbum(items: media, index: index, sentAt: message.createdAt)
         #if os(macOS)
         openWindow(id: MacWindow.attachment, value: album)
         #else

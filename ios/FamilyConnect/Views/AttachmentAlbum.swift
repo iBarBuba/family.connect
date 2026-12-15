@@ -51,10 +51,15 @@ nonisolated struct AttachmentAlbum: Hashable, Codable, Identifiable, Sendable {
     /// Which item is up. Clamped at construction, so `current` is always
     /// one of `items` no matter what the opener counted.
     let index: Int
+    /// When the message was sent: what a saved photo is named after (#138,
+    /// `AttachmentSaving.fileName`). Optional so an album decoded from an
+    /// older window's state still opens.
+    let sentAt: Date?
 
-    init(items: [AttachmentDTO], index: Int) {
+    init(items: [AttachmentDTO], index: Int, sentAt: Date? = nil) {
         self.items = items
         self.index = items.isEmpty ? 0 : min(max(index, 0), items.count - 1)
+        self.sentAt = sentAt
     }
 
     var id: AttachmentAlbum { self }
@@ -67,11 +72,11 @@ nonisolated struct AttachmentAlbum: Hashable, Codable, Identifiable, Sendable {
     /// The same album one item back; at the first, itself — a viewer's
     /// arrow keys stop at the ends rather than wrap.
     func previous() -> AttachmentAlbum {
-        AttachmentAlbum(items: items, index: index - 1)
+        AttachmentAlbum(items: items, index: index - 1, sentAt: sentAt)
     }
 
     func next() -> AttachmentAlbum {
-        AttachmentAlbum(items: items, index: index + 1)
+        AttachmentAlbum(items: items, index: index + 1, sentAt: sentAt)
     }
 
     /// Where a card behind the top one sits. `lift` is the height of its
