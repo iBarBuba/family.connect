@@ -95,6 +95,18 @@ public sealed partial class FamilyView : UserControl
     private readonly TextBox[] placeBoxes;
     private readonly Button[] placeRemovers;
 
+    // The family's own assistant (docs/protocol.md, "The family's own assistant"): the facts as last read — facts take no
+    // frame, so they are read whenever this screen opens, after every change and after a reconnect, and never kept
+    // anywhere else — and the owner's instructions while they are being written.
+    private readonly FactsModel factsModel;
+    private IReadOnlyList<AssistantFactDto> facts = [];
+    private bool factsAsked;
+    private bool factsLoaded;
+    private bool changingFacts;
+    private string? instructionsDraft;
+    private string? instructionsRefusal;
+    private bool savingInstructions;
+
     internal FamilyView(AppServices services, Connection connection, Action close, Action<long> openChat)
     {
         this.services = services;
@@ -102,6 +114,7 @@ public sealed partial class FamilyView : UserControl
         this.openChat = openChat;
         family = new FamilyModel(connection.Api, connection.Chats);
         invites = new InviteModel(connection.Api, connection.Chats);
+        factsModel = new FactsModel(connection.Api);
         listsFamily = connection.Session.State.CurrentFamilyId;
         pack = connection.Stickers;
         InitializeComponent();
@@ -115,6 +128,34 @@ public sealed partial class FamilyView : UserControl
         AddStickerButton.Content = say.Get("Add a sticker");
         StickersFootnote.Text = say.Get("Pictures everyone in the family can send as stickers in a chat.");
         AddStickerButton.Click += (_, _) => _ = AddStickersAsync();
+
+        InstructionsHeading.Text = say.Get("Instructions for the assistant");
+        InstructionsBox.PlaceholderText = say.Get("How the assistant should answer in this family");
+        InstructionsSave.Content = say.Get("Save");
+        InstructionsFootnote.Text = say.Get(
+            "What the assistant should be in this family — its tone, what it is for, what it should not do. They go with every question asked in this family, and everyone in the family can read them.");
+        InstructionsBox.TextChanged += (_, _) => InstructionsTyped();
+        // Saved when the field is left, or with Save — whichever comes first; the other finds nothing left to send.
+        InstructionsBox.LostFocus += (_, _) => _ = SaveInstructionsAsync();
+        InstructionsSave.Click += (_, _) => _ = SaveInstructionsAsync();
+        FactsSettingsHeading.Text = say.Get("Facts for the assistant");
+        FactsTitle.Text = say.Get("Use the family's facts");
+        FactsFootnote.Text = say.Get(
+            "With this on, each fact is sent, when it is saved, to the service your server uses to find the facts that match a question, and the few facts closest to each question then go to the assistant with it. With it off, the facts are kept and none of them is sent. It is off unless you turn it on. Whoever added a fact can always remove it, and you can remove any.");
+        FactsEditorsChoice.Header = say.Get("Who can add facts");
+        FactsEditorsChoice.Items.Add(say.Get("Only me"));
+        FactsEditorsChoice.Items.Add(say.Get("Every member"));
+        MemberInstructionsHeading.Text = say.Get("Instructions for the assistant");
+        MemberInstructionsFootnote.Text = say.Get("Written by the family owner. They go with every question asked in this family.");
+        FactsHeading.Text = say.Get("Family Facts");
+        FactsLead.Text = say.Get("Things the family saved for the assistant to know.");
+        AddFactButton.Content = say.Get("Add a fact");
+        FactsEmptyTitle.Text = say.Get("No facts yet");
+        FactsExplanation.Text = say.Get(
+            "With each question, the assistant is sent the few facts closest to it. Everyone in the family can read these facts, and the assistant may repeat any of them to anyone in the family.");
+        RemoveAllFactsButton.Content = say.Get("Remove All Facts…");
+        AddFactButton.Click += (_, _) => _ = AddFactAsync();
+        RemoveAllFactsButton.Click += (_, _) => _ = RemoveAllFactsAsync();
 
         Heading.Text = say.Get("Family");
         DoneButton.Content = say.Get("Done");
@@ -280,6 +321,18 @@ public sealed partial class FamilyView : UserControl
         GreetingSwitch.Toggled += (_, _) => Switched(() => new FamilyPatch { AiGreeting = GreetingSwitch.IsOn });
         TranscriptsSwitch.Toggled += (_, _) => Switched(() => new FamilyPatch { AiTranscripts = TranscriptsSwitch.IsOn });
         LookupsSwitch.Toggled += (_, _) => Switched(() => new FamilyPatch { AiLookups = LookupsSwitch.IsOn });
+        FactsSwitch.Toggled += (_, _) => Switched(() => new FamilyPatch { AiFacts = FactsSwitch.IsOn });
+        FactsEditorsChoice.SelectionChanged += (_, _) =>
+        {
+            if (!drawing && FactsEditorsChoice.SelectedIndex >= 0)
+            {
+                var editors = FactsEditorsChoice.SelectedIndex == 1 ? FamilyFacts.EveryMember : FamilyFacts.OwnerOnly;
+                if (editors != FamilyFacts.Editors(connection.Session.State.Family))
+                {
+                    _ = ChangeAssistantAsync(new FamilyPatch { AiFactsEditors = editors });
+                }
+            }
+        };
 
         onRoster = QueueRedraw;
         onBlock = (_, _) => QueueRedraw();
@@ -293,6 +346,12 @@ public sealed partial class FamilyView : UserControl
                 reports = [];
                 invitations = [];
                 _ = LoadOwnerListsAsync();
+                // The facts and the owner's draft were the last family's: read again (Draw asks), written afresh.
+                facts = [];
+                factsAsked = false;
+                factsLoaded = false;
+                instructionsDraft = null;
+                instructionsRefusal = null;
             }
             Draw();
         });
@@ -301,7 +360,7 @@ public sealed partial class FamilyView : UserControl
         {
             if (invitation.FamilyId == connection.Session.State.CurrentFamilyId && invitation.User.Id != connection.Session.State.Me?.Id)
             {
-                invitations = [.. invitations.Where(held => held.Id != invitation.Id), invitation];
+                invitations = (InvitationDto[])[.. invitations.Where(held => held.Id != invitation.Id), invitation];
                 Draw();
             }
         });
@@ -309,13 +368,18 @@ public sealed partial class FamilyView : UserControl
         {
             if (invitations.Any(held => held.Id == invitationId))
             {
-                invitations = [.. invitations.Where(held => held.Id != invitationId)];
+                invitations = (InvitationDto[])[.. invitations.Where(held => held.Id != invitationId)];
                 Draw();
             }
         });
         onResync = report => DispatcherQueue.TryEnqueue(() =>
         {
             _ = LoadOwnerListsAsync();
+            // Facts take no frame: whatever changed while the socket was down is read now.
+            if (factsAsked)
+            {
+                _ = LoadFactsAsync();
+            }
             // The pass is what reads the pack and its ceilings, and a member's screen has no owner lists to redraw it.
             if (!connection.Session.State.IsOwner)
             {
@@ -407,6 +471,8 @@ public sealed partial class FamilyView : UserControl
             MembersList.Children.Add(MemberRow(member, me.Id, owner));
         }
         DrawStickers(owner);
+        DrawMemberInstructions(state, owner);
+        DrawFacts(state, me.Id, owner);
         Arrange(ActualWidth);
     }
 
@@ -1192,6 +1258,375 @@ public sealed partial class FamilyView : UserControl
         LookupsFootnote.Text = lookups is null ? string.Empty : Lookups.SwitchFootnote(lookups, say);
 
         DrawPlaces(state, idle);
+        DrawInstructions(assistant, shown, idle);
+
+        // The family's facts, the owner's half: drawn only where the server keeps facts. Who may add reads anything but
+        // "members" as the owner alone.
+        FactsSettingsCard.Visibility = assistant.Facts ? Visibility.Visible : Visibility.Collapsed;
+        FactsSwitch.IsOn = shown.AiFacts;
+        FactsSwitch.IsEnabled = idle;
+        FactsEditorsChoice.SelectedIndex = FamilyFacts.Editors(shown) == FamilyFacts.EveryMember ? 1 : 0;
+        FactsEditorsChoice.IsEnabled = idle;
+    }
+
+    // ---- the family's own assistant ------------------------------------------------------------
+    //
+    // docs/protocol.md, "The family's own assistant": the owner's instructions, and the facts the family saved for the
+    // assistant to know. Nothing is trained: the server keeps the facts and sends the few closest to each question.
+
+    /// <summary>
+    /// The owner's instructions: the server's text, unless the owner is writing — what they typed is never overwritten by a
+    /// redraw, and is set only when it differs, so the caret stays where it is.
+    /// </summary>
+    private void DrawInstructions(AssistantDto assistant, FamilyDto shown, bool idle)
+    {
+        InstructionsCard.Visibility = assistant.Instructions ? Visibility.Visible : Visibility.Collapsed;
+        if (!assistant.Instructions)
+        {
+            return;
+        }
+        var text = instructionsDraft ?? FamilyFacts.Instructions(shown);
+        if (FamilyFacts.Fold(InstructionsBox.Text) != FamilyFacts.Fold(text))
+        {
+            InstructionsBox.Text = text;
+        }
+        DrawInstructionsState(idle);
+    }
+
+    /// <summary>The counter, Save, and the one line under the field: the typed text's own problem, else a save's refusal.</summary>
+    private void DrawInstructionsState(bool idle)
+    {
+        var say = services.Say;
+        var stored = FamilyFacts.Instructions(connection.Session.State.Family);
+        var typed = InstructionsBox.Text;
+        FactDialogs.DrawCounter(InstructionsCounter, typed, FamilyFacts.MaxInstructionsChars, say);
+        InstructionsSave.IsEnabled = idle && !savingInstructions && FamilyFacts.CanSaveInstructions(typed, stored);
+        if ((FamilyFacts.Problem(typed, instructions: true, say) ?? instructionsRefusal) is { } sentence)
+        {
+            ShowProblem(InstructionsError, sentence);
+        }
+        else
+        {
+            InstructionsError.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// A keystroke in the instructions: a draft while it differs from the server's text — line breaks as the box hands
+    /// them back aside — and the server's again once it does not.
+    /// </summary>
+    private void InstructionsTyped()
+    {
+        var stored = FamilyFacts.Instructions(connection.Session.State.Family);
+        var typed = InstructionsBox.Text;
+        if (FamilyFacts.Fold(typed) == stored)
+        {
+            instructionsDraft = null;
+        }
+        else if (FamilyFacts.Fold(typed) != FamilyFacts.Fold(instructionsDraft))
+        {
+            instructionsDraft = typed;
+            // Written again: the last refusal was about other words.
+            instructionsRefusal = null;
+        }
+        DrawInstructionsState(pending is null);
+    }
+
+    /// <summary>
+    /// Send the instructions, whole and normalised as the server keeps them — <c>""</c> clears them — when they differ from
+    /// what it holds and it would keep them. One family change at a time, as for every switch; the field stays editable,
+    /// and what is typed meanwhile is sent when it is next left.
+    /// </summary>
+    /// <remarks>Never logged: the instructions are the owner's words.</remarks>
+    private async Task SaveInstructionsAsync()
+    {
+        var stored = FamilyFacts.Instructions(connection.Session.State.Family);
+        var typed = InstructionsBox.Text;
+        if (savingInstructions || pending is not null || !FamilyFacts.CanSaveInstructions(typed, stored))
+        {
+            DrawInstructionsState(pending is null);
+            return;
+        }
+        var patch = new FamilyPatch { AiInstructions = FamilyFacts.Normalize(typed) };
+        pending = patch;
+        savingInstructions = true;
+        instructionsRefusal = null;
+        AssistantError.Visibility = Visibility.Collapsed;
+        Draw();
+        var error = await SendFamilyAsync(patch);
+        pending = null;
+        savingInstructions = false;
+        if (error is null)
+        {
+            // Saved: the field shows what the server kept — unless more was typed while it was on its way.
+            if (FamilyFacts.Normalize(InstructionsBox.Text) == patch.AiInstructions)
+            {
+                instructionsDraft = null;
+            }
+        }
+        else
+        {
+            instructionsRefusal = FamilyFacts.InstructionsFailure(error, services.Say);
+        }
+        Draw();
+    }
+
+    /// <summary>The owner's instructions as every OTHER member sees them: read-only, and only where there are some.</summary>
+    private void DrawMemberInstructions(SessionState state, bool owner)
+    {
+        var text = FamilyFacts.Instructions(state.Family);
+        var shown = !owner && text.Length > 0;
+        MemberInstructionsCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        if (shown && MemberInstructionsText.Text != text)
+        {
+            MemberInstructionsText.Text = text;
+        }
+    }
+
+    /// <summary>
+    /// The family's facts, everybody's card: drawn where the server keeps facts, read the first time it is drawn for a
+    /// family, and drawn from the last read — who added each and when, Remove where the reader may, Add for whoever may
+    /// add, and the owner's Remove All Facts….
+    /// </summary>
+    private void DrawFacts(SessionState state, long me, bool owner)
+    {
+        var say = services.Say;
+        var offered = state.Assistant?.Facts == true;
+        FactsSection.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
+        if (!offered)
+        {
+            return;
+        }
+        if (!factsAsked)
+        {
+            factsAsked = true;
+            _ = LoadFactsAsync();
+        }
+        var mayAdd = FamilyFacts.MayAdd(serverFacts: true, owner, FamilyFacts.Editors(state.Family));
+        AddFactButton.Visibility = mayAdd ? Visibility.Visible : Visibility.Collapsed;
+        AddFactButton.IsEnabled = !changingFacts;
+        // Kept but unused: said once, to whoever can turn them on in their own words, and to everyone else in theirs.
+        FactsOffNote.Visibility = state.Family?.AiFacts == true ? Visibility.Collapsed : Visibility.Visible;
+        FactsOffNote.Text = owner
+            ? say.Get("These facts are kept, but the assistant isn't using them until you turn on Use the family's facts.")
+            : say.Get("These facts are kept, but the assistant isn't using them until the family owner turns on Use the family's facts.");
+        FactsEmpty.Visibility = factsLoaded && facts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FactsEmptyText.Text = mayAdd
+            ? say.Get("Add things the assistant should know about your family — names, birthdays, allergies, house rules.")
+            : say.Get("Nobody has saved anything for the assistant to know yet.");
+        // A byline names a member still in the family; anybody else is "a former member", never a number.
+        var names = family.Present().ToDictionary(member => member.Id, member => member.DisplayName);
+        FactsList.Children.Clear();
+        foreach (var fact in facts)
+        {
+            if (FactsList.Children.Count > 0)
+            {
+                FactsList.Children.Add(new Border
+                {
+                    Height = 1,
+                    Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"],
+                });
+            }
+            FactsList.Children.Add(FactRow(
+                fact, names.GetValueOrDefault(fact.AddedBy), me, FamilyFacts.MayRemove(fact.AddedBy, me, owner)));
+        }
+        RemoveAllFactsButton.Visibility = FamilyFacts.MayRemoveAll(owner, facts.Count) ? Visibility.Visible : Visibility.Collapsed;
+        RemoveAllFactsButton.IsEnabled = !changingFacts;
+    }
+
+    private Grid FactRow(AssistantFactDto fact, string? name, long me, bool mayRemove)
+    {
+        var say = services.Say;
+        var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 8, 0, 8) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var words = new StackPanel { Spacing = 2 };
+        words.Children.Add(new TextBlock { Text = fact.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        words.Children.Add(Secondary(FamilyFacts.Byline(fact, me, name, say, CultureInfo.CurrentCulture)));
+        row.Children.Add(words);
+        if (mayRemove)
+        {
+            // Whoever added it, or the owner. Anybody else is not shown a control the server would refuse.
+            var remove = new Button
+            {
+                Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 },
+                Padding = new Thickness(8),
+                VerticalAlignment = VerticalAlignment.Top,
+                IsEnabled = !changingFacts,
+            };
+            ToolTipService.SetToolTip(remove, say.Get("Remove"));
+            AutomationProperties.SetName(remove, say.Get("Remove"));
+            Grid.SetColumn(remove, 1);
+            var id = fact.Id;
+            remove.Click += (_, _) => _ = RemoveFactAsync(id);
+            row.Children.Add(remove);
+        }
+        return row;
+    }
+
+    /// <summary>The list as the server now has it, for the family on screen when it was asked.</summary>
+    private async Task LoadFactsAsync()
+    {
+        var say = services.Say;
+        var asked = connection.Session.State.CurrentFamilyId;
+        string? problem;
+        try
+        {
+            var (read, error) = await factsModel.ListAsync();
+            if (asked != connection.Session.State.CurrentFamilyId)
+            {
+                // Another family on screen meanwhile: this answer was about the last one.
+                return;
+            }
+            if (error is null)
+            {
+                facts = read;
+                factsLoaded = true;
+                problem = null;
+            }
+            else
+            {
+                problem = FamilyFacts.Failure(error, FactAction.Load, say).Words ?? say.Get("Couldn't load the family's facts.");
+            }
+        }
+        catch (Exception e)
+        {
+            Diagnostics.Write($"reading the family's facts: {e.GetType().Name}");
+            problem = say.Get("Couldn't load the family's facts.");
+        }
+        if (problem is null)
+        {
+            FactsError.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            ShowProblem(FactsError, problem);
+        }
+        Draw();
+    }
+
+    /// <summary>Add, from the card — the same dialog and consent question a message's menu opens.</summary>
+    private async Task AddFactAsync()
+    {
+        if (changingFacts || XamlRoot is null)
+        {
+            return;
+        }
+        changingFacts = true;
+        FactsError.Visibility = Visibility.Collapsed;
+        Draw();
+        AssistantFactDto? added = null;
+        try
+        {
+            added = await FactDialogs.AddAsync(XamlRoot, services, connection, new FactPrefill(string.Empty, false));
+        }
+        catch (Exception e)
+        {
+            // Another dialog already open, most likely: nothing was asked, so nothing was sent.
+            Diagnostics.Write($"adding a fact: {e.GetType().Name}");
+        }
+        changingFacts = false;
+        // Saved: the list as the server now has it, somebody else's meanwhile included. Cancelled: nothing changed.
+        if (added is not null)
+        {
+            await LoadFactsAsync();
+        }
+        else
+        {
+            Draw();
+        }
+    }
+
+    /// <summary>Remove one, asked first. Gone already is not a failure: the list is read again either way.</summary>
+    private async Task RemoveFactAsync(long factId)
+    {
+        var say = services.Say;
+        if (changingFacts || XamlRoot is null)
+        {
+            return;
+        }
+        changingFacts = true;
+        Draw();
+        string? problem = null;
+        var asked = false;
+        try
+        {
+            if (await ConfirmAsync(XamlRoot, say, say.Get("Remove this fact?"), say.Get("The assistant will no longer know it."), say.Get("Remove")))
+            {
+                asked = true;
+                FactsError.Visibility = Visibility.Collapsed;
+                if (await factsModel.RemoveAsync(factId) is { } error)
+                {
+                    problem = FamilyFacts.Failure(error, FactAction.Remove, say).Words;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Diagnostics.Write($"removing a fact: {e.GetType().Name}");
+            problem = say.Get("Something went wrong. Try again.");
+        }
+        changingFacts = false;
+        // Sent: gone either way, or not — the list as the server now has it. Cancelled: nothing changed.
+        if (asked)
+        {
+            await LoadFactsAsync();
+        }
+        else
+        {
+            Draw();
+        }
+        if (problem is not null)
+        {
+            ShowProblem(FactsError, problem);
+        }
+    }
+
+    /// <summary>Every fact at once — the owner's, asked first, because it cannot be undone.</summary>
+    private async Task RemoveAllFactsAsync()
+    {
+        var say = services.Say;
+        if (changingFacts || XamlRoot is null)
+        {
+            return;
+        }
+        changingFacts = true;
+        Draw();
+        string? problem = null;
+        var asked = false;
+        try
+        {
+            if (await ConfirmAsync(
+                    XamlRoot, say, say.Get("Remove all of the family's facts?"),
+                    say.Get("The assistant will no longer know any of them. This can't be undone."), say.Get("Remove All Facts")))
+            {
+                asked = true;
+                FactsError.Visibility = Visibility.Collapsed;
+                if (await factsModel.RemoveAllAsync() is { } error)
+                {
+                    problem = FamilyFacts.Failure(error, FactAction.RemoveAll, say).Words;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Diagnostics.Write($"removing every fact: {e.GetType().Name}");
+            problem = say.Get("Something went wrong. Try again.");
+        }
+        changingFacts = false;
+        // Sent: gone either way, or not — the list as the server now has it. Cancelled: nothing changed.
+        if (asked)
+        {
+            await LoadFactsAsync();
+        }
+        else
+        {
+            Draw();
+        }
+        if (problem is not null)
+        {
+            ShowProblem(FactsError, problem);
+        }
     }
 
     /// <summary>
@@ -1470,7 +1905,7 @@ public sealed partial class FamilyView : UserControl
             }
             else
             {
-                invitations = [.. invitations.Where(held => held.Id != invitationId)];
+                invitations = (InvitationDto[])[.. invitations.Where(held => held.Id != invitationId)];
             }
         }
         catch (Exception e)

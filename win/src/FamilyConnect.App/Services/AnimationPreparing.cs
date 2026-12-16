@@ -90,7 +90,7 @@ internal static class AnimationPreparing
                 return null;
             }
             var made = await TranscodeAttempts.FirstTakenAsync<Attempt, byte[]>(
-                [new Attempt(H264Profile.High), new Attempt(H264Profile.Main)],
+                (Attempt[])[new Attempt(H264Profile.High), new Attempt(H264Profile.Main)],
                 (attempt, token) => AttemptAsync(
                     Path.Combine(folder, $"{Guid.NewGuid():N}.mp4"), source.Layout, plan, source.Pixels, attempt, token),
                 MediaEncoding.TranscodeCeiling(plan.DurationMs),
@@ -436,7 +436,7 @@ internal static class AnimationPreparing
             Diagnostics.Write("an animation's bytes are not an MP4's");
             return Attempted<byte[]>.Wrong;
         }
-        var timed = AnimationMp4.ExactTicks(bytes, [.. plan.Samples.Select(sample => sample.Ticks)]);
+        var timed = AnimationMp4.ExactTicks(bytes, (int[])[.. plan.Samples.Select(sample => sample.Ticks)]);
         if (timed is null)
         {
             Diagnostics.Write("an animation's sample table could not be made exact; it keeps the encoder's timing");

@@ -480,6 +480,12 @@ actor APIClient {
         /// the stored one and `[]` clears it, so a single Optional is enough:
         /// absent leaves it alone, and the server refuses a `null`.
         var greetingPlaces: [String]?
+        /// The family's own assistant (protocol.md, 2026-12-11): the owner's
+        /// instructions, sent WHOLE (`""` clears them); the switch that
+        /// decides whether saved facts are sent; and who may add one.
+        var aiInstructions: String?
+        var aiFacts: Bool?
+        var aiFactsEditors: String?
         /// The same double Optional the language uses, and for the same
         /// reason: the outer is "was this field touched", the inner is the
         /// value, and a real JSON `null` CLEARS the cap. These are the two
@@ -498,6 +504,9 @@ actor APIClient {
             case aiTranscripts = "ai_transcripts"
             case aiLookups = "ai_lookups"
             case greetingPlaces = "greeting_places"
+            case aiInstructions = "ai_instructions"
+            case aiFacts = "ai_facts"
+            case aiFactsEditors = "ai_facts_editors"
             case maxMembers = "max_members"
         }
 
@@ -523,6 +532,10 @@ actor APIClient {
             try container.encodeIfPresent(aiLookups, forKey: .aiLookups)
             // An empty list is encoded as `[]` — the clear — never as null.
             try container.encodeIfPresent(greetingPlaces, forKey: .greetingPlaces)
+            // An empty text is encoded as `""` — the clear — never as null.
+            try container.encodeIfPresent(aiInstructions, forKey: .aiInstructions)
+            try container.encodeIfPresent(aiFacts, forKey: .aiFacts)
+            try container.encodeIfPresent(aiFactsEditors, forKey: .aiFactsEditors)
             if let maxMembers {
                 if let cap = maxMembers {
                     try container.encode(cap, forKey: .maxMembers)
@@ -739,6 +752,56 @@ actor APIClient {
         let response: FamilyResponse = try await request(
             "PATCH", Self.minePath(family), body: FamilyPatchRequest(greetingPlaces: places))
         return response.family
+    }
+
+    /// The owner's instructions for the family's assistant, whole: `""`
+    /// clears them (protocol.md, "The family's own assistant").
+    func setAIInstructions(_ text: String, family: Int64? = nil) async throws -> FamilyDTO {
+        let response: FamilyResponse = try await request(
+            "PATCH", Self.minePath(family), body: FamilyPatchRequest(aiInstructions: text))
+        return response.family
+    }
+
+    /// Whether the family's saved facts are sent with its questions.
+    func setAIFacts(_ enabled: Bool, family: Int64? = nil) async throws -> FamilyDTO {
+        let response: FamilyResponse = try await request(
+            "PATCH", Self.minePath(family), body: FamilyPatchRequest(aiFacts: enabled))
+        return response.family
+    }
+
+    /// Who may add a fact: "owner" or "members".
+    func setAIFactsEditors(_ editors: String, family: Int64? = nil) async throws -> FamilyDTO {
+        let response: FamilyResponse = try await request(
+            "PATCH", Self.minePath(family), body: FamilyPatchRequest(aiFactsEditors: editors))
+        return response.family
+    }
+
+    /// Every fact the family saved for its assistant, oldest first. Every
+    /// member may read them, whatever the owner's switches say.
+    func assistantFacts(family: Int64? = nil) async throws -> [AssistantFactDTO] {
+        let response: AssistantFactsResponse = try await request(
+            "GET", Self.minePath(family, "/assistant/facts"))
+        return response.facts
+    }
+
+    private struct AddFactRequest: Encodable {
+        let text: String
+    }
+
+    func addAssistantFact(_ text: String, family: Int64? = nil) async throws -> AssistantFactDTO {
+        let response: AssistantFactResponse = try await request(
+            "POST", Self.minePath(family, "/assistant/facts"), body: AddFactRequest(text: text))
+        return response.fact
+    }
+
+    /// Its author, or the owner.
+    func removeAssistantFact(id: Int64, family: Int64? = nil) async throws {
+        try await requestVoid("DELETE", Self.minePath(family, "/assistant/facts/\(id)"))
+    }
+
+    /// The owner only: every fact of the family at once.
+    func removeAllAssistantFacts(family: Int64? = nil) async throws {
+        try await requestVoid("DELETE", Self.minePath(family, "/assistant/facts"))
     }
 
     func joinRequests(family: Int64? = nil) async throws -> [JoinRequestDTO] {

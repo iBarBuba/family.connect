@@ -196,7 +196,7 @@ SR = {
 "Password changed": "Лозинка је промењена",
 "Password reset": "Лозинка је ресетована",
 "Photo": "Фотографија",
-"Photo copied": "Фотографија је копирана",
+"Image copied": "Слика је копирана",
 "Photo or Video": "Фотографија или видео",
 "Pick a chat from the sidebar.": "Изабери разговор са бочне траке.",
 "Preparing…": "Припремам…",

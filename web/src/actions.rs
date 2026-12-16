@@ -191,6 +191,9 @@ pub enum Action {
     OpenViewer {
         items: Vec<Attachment>,
         index: usize,
+        /// When the message (or the note) was sent, in milliseconds since
+        /// the epoch: what Download names the file after (#187).
+        sent_at: Option<i64>,
     },
     StepViewer(usize),
     CloseViewer,
@@ -447,6 +450,27 @@ pub enum Action {
     /// view that asked (ios StatisticsView never caches them either).
     LoadStats {
         done: Callback<Result<crate::model::Stats, ApiError>>,
+    },
+    /// The family's facts for its assistant, read afresh on every opening
+    /// and kept by the view that asked: facts take no frame
+    /// (docs/protocol.md, "The family's own assistant").
+    LoadFacts {
+        done: Callback<Result<Vec<crate::model::Fact>, ApiError>>,
+    },
+    /// A fact into the family's list, heard with the fact the server kept
+    /// — or the refusal, for the view to word (fc_text::facts::failure).
+    AddFact {
+        text: String,
+        done: Callback<Result<crate::model::Fact, ApiError>>,
+    },
+    /// One fact out: whoever added it, or the owner.
+    RemoveFact {
+        id: i64,
+        done: Done,
+    },
+    /// Every fact out: the owner's.
+    RemoveAllFacts {
+        done: Done,
     },
     /// Ring somebody: the direct chat, and whether it is a video call —
     /// decided here and fixed for the call's life.
@@ -1397,9 +1421,19 @@ impl Actions {
                     }
                 });
             }
-            Action::OpenViewer { items, index } => {
+            Action::OpenViewer {
+                items,
+                index,
+                sent_at,
+            } => {
                 if !items.is_empty() {
-                    live.now(|state| state.viewing = Some(Viewing { items, index }));
+                    live.now(|state| {
+                        state.viewing = Some(Viewing {
+                            items,
+                            index,
+                            sent_at,
+                        })
+                    });
                 }
             }
             Action::StepViewer(index) => {
@@ -1895,6 +1929,54 @@ impl Actions {
                         Ok(stats) => done.emit(Ok(stats)),
                         Err(ApiError::Unauthorized) => expiry(&live, session, &this.sign_out)(),
                         Err(error) => done.emit(Err(error)),
+                    }
+                });
+            }
+            Action::LoadFacts { done } => {
+                let family = this.family();
+                spawn_local(async move {
+                    match api::facts(&token, family).await {
+                        Ok(facts) => done.emit(Ok(facts)),
+                        Err(ApiError::Unauthorized) => expiry(&live, session, &this.sign_out)(),
+                        Err(error) => done.emit(Err(error)),
+                    }
+                });
+            }
+            Action::AddFact { text, done } => {
+                let family = this.family();
+                spawn_local(async move {
+                    match api::add_fact(&token, family, &text).await {
+                        Ok(fact) => done.emit(Ok(fact)),
+                        Err(ApiError::Unauthorized) => expiry(&live, session, &this.sign_out)(),
+                        Err(error) => {
+                            // Consent withdrawn on another device since the
+                            // last `/me`: this tab stops believing it has
+                            // one too, so the view's next Add asks for it.
+                            if error.code() == Some("assistant_consent_required") {
+                                live.update(session, |state| {
+                                    state.store.set_assistant_consent(None)
+                                });
+                            }
+                            done.emit(Err(error));
+                        }
+                    }
+                });
+            }
+            Action::RemoveFact { id, done } => {
+                let family = this.family();
+                spawn_local(async move {
+                    match api::remove_fact(&token, family, id).await {
+                        Ok(()) => done.emit(None),
+                        Err(error) => this.said(session, error, &done),
+                    }
+                });
+            }
+            Action::RemoveAllFacts { done } => {
+                let family = this.family();
+                spawn_local(async move {
+                    match api::remove_all_facts(&token, family).await {
+                        Ok(()) => done.emit(None),
+                        Err(error) => this.said(session, error, &done),
                     }
                 });
             }
@@ -3306,6 +3388,8 @@ mod tests {
                 transcribe_max_bytes: None,
                 lookups: Vec::new(),
                 greeting_weather: false,
+                instructions: false,
+                facts: false,
             });
         });
         let draw = |actions: &Actions| {
@@ -3420,6 +3504,8 @@ mod tests {
                 transcribe_max_bytes: Some(26_214_400),
                 lookups: Vec::new(),
                 greeting_weather: false,
+                instructions: false,
+                facts: false,
             });
         });
         let asked_consent = Rc::new(RefCell::new(0));
@@ -3586,6 +3672,8 @@ mod tests {
                 transcribe_max_bytes: Some(26_214_400),
                 lookups: Vec::new(),
                 greeting_weather: false,
+                instructions: false,
+                facts: false,
             });
             state
                 .store
@@ -3732,6 +3820,8 @@ mod tests {
                 transcribe_max_bytes: Some(26_214_400),
                 lookups: Vec::new(),
                 greeting_weather: false,
+                instructions: false,
+                facts: false,
             });
             state
                 .store
@@ -4952,6 +5042,8 @@ mod tests {
             transcribe_max_bytes: None,
             lookups: Vec::new(),
             greeting_weather: false,
+            instructions: false,
+            facts: false,
             images: false,
             processor: processor.map(str::to_string),
         };

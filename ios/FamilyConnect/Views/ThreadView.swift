@@ -24,6 +24,9 @@
 //  Android counterpart: ui/thread/ThreadScreen.kt
 //
 
+#if os(iOS)
+import QuickLook
+#endif
 import SwiftData
 import SwiftUI
 
@@ -58,8 +61,14 @@ struct ThreadView: View {
     @State private var revealedQuotes: Set<String> = []
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    /// An attachment just saved from a row's menu, for "Saved" and Show in
+    /// Finder above the composer (#183).
+    @State private var savedFile: URL?
     #else
     @State private var viewingAlbum: AttachmentAlbum?
+    /// A file from the chain on its way to Quick Look, as in the chat
+    /// (#138 — a tap on a file here did nothing).
+    @State private var previewedFile: URL?
     #endif
     /// A sticker in the chain, shown larger — the chat's own small sheet,
     /// on both platforms.
@@ -110,6 +119,7 @@ struct ThreadView: View {
         .sheet(item: $viewingAlbum) { album in
             AttachmentViewer(album: album)
         }
+        .quickLookPreview($previewedFile)
         #endif
         .sheet(item: $viewingSticker) { sticker in
             StickerViewer(attachment: sticker)
@@ -246,6 +256,34 @@ struct ThreadView: View {
             message, blockedUserIDs: coordinator.blockedUserIDs, currentUserID: currentUserID)
     }
 
+    #if os(macOS)
+    /// Save…, Share… or open one attachment of the chain (#183) — the
+    /// conversation's doors, said above this composer: "Saved" with Show in
+    /// Finder, or what went wrong.
+    private func macAttachment(
+        _ action: MacAttachmentExport.Action, on attachment: AttachmentDTO,
+        of message: MessageSnapshot
+    ) {
+        let name = AttachmentSaving.fileName(
+            for: attachment, in: message.attachments, sentAt: message.createdAt)
+        let anchor = MacAttachmentExport.Anchor.here()
+        Task {
+            let outcome = await MacAttachmentExport.perform(
+                action, on: attachment, named: name, from: anchor, coordinator: coordinator)
+            switch outcome {
+            case .saved(let url):
+                composerNotice = nil
+                savedFile = url
+            case .failed(let reason):
+                savedFile = nil
+                composerNotice = reason
+            case .cancelled, .handedOver:
+                break
+            }
+        }
+    }
+    #endif
+
     @ViewBuilder
     private func row(_ message: MessageSnapshot) -> some View {
         let isMine = message.senderID == currentUserID
@@ -283,6 +321,9 @@ struct ThreadView: View {
             },
             onTapMention: { openMember($0) },
             onOpenAttachment: { open($0, of: message) },
+            onAttachmentAction: { attachment, action in
+                macAttachment(action, on: attachment, of: message)
+            },
             memberCount: familyMemberCount)
         #else
         MessageBubbleView(
@@ -336,21 +377,35 @@ struct ThreadView: View {
 
     /// Photos and videos open in the viewer, paged through the message's
     /// media exactly as in the chat — the phone's sheet, the Mac's own
-    /// resizable window. A file has nothing to open here.
+    /// resizable window. A file opens in Quick Look on the phone and in its
+    /// own app on the Mac, as in the chat (#138, #183).
     private func open(_ attachment: AttachmentDTO, of message: MessageSnapshot) {
         // A sticker is not a page of the photo viewer (StickerViewer).
         if MessagePresentation.isSticker(message) {
             viewingSticker = attachment
             return
         }
-        guard !attachment.isFile else { return }
+        guard !attachment.isFile else {
+            #if os(macOS)
+            macAttachment(.open, on: attachment, of: message)
+            #else
+            Task {
+                guard let url = await coordinator.localFileURL(for: attachment) else {
+                    composerNotice = String(localized: "Couldn't download that file.")
+                    return
+                }
+                previewedFile = url
+            }
+            #endif
+            return
+        }
         // A video message's "Open Full Screen" (#79, S5.4): whatever plays
         // in place lets go before the viewer plays it.
         if MessagePresentation.isRoundVideo(message) { NowPlaying.shared.pauseAll() }
         let media = AttachmentAlbum.media(of: message.attachments)
         guard !media.isEmpty else { return }
         let index = media.firstIndex { $0.id == attachment.id } ?? 0
-        let album = AttachmentAlbum(items: media, index: index)
+        let album = AttachmentAlbum(items: media, index: index, sentAt: message.createdAt)
         #if os(macOS)
         openWindow(id: MacWindow.attachment, value: album)
         #else
@@ -427,6 +482,17 @@ struct ThreadView: View {
                     .padding(.horizontal, 12)
                     .padding(.top, 6)
             }
+            #if os(macOS)
+            if let savedFile {
+                MacSavedNotice(url: savedFile)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                    .task(id: savedFile) {
+                        try? await Task.sleep(for: .seconds(8))
+                        if self.savedFile == savedFile { self.savedFile = nil }
+                    }
+            }
+            #endif
             composerRow
         }
     }

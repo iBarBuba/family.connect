@@ -210,7 +210,7 @@ object MediaProbe {
         } catch (_: Exception) {
             Tracks(null, null)
         } finally {
-            runCatching { extractor.release() }
+            val _ = runCatching { extractor.release() }
         }
     }
 
@@ -236,7 +236,7 @@ object MediaProbe {
         } catch (_: Exception) {
             Retrieved(emptyMap())
         } finally {
-            runCatching { retriever.release() }
+            val _ = runCatching { retriever.release() }
         }
     }
 

@@ -98,7 +98,7 @@ class ChatSocketManager @Inject constructor(
         // over plain REST, which is all a re-send needs.
         scope.launch {
             foregrounded.collect { inForeground ->
-                if (inForeground) runCatching { syncEngine.resync() }
+                if (inForeground) { val _ = runCatching { syncEngine.resync() } }
             }
         }
         // A family this account just came into — created, joined, an
@@ -106,7 +106,7 @@ class ChatSocketManager @Inject constructor(
         // has never read; the resync is what reads them (docs/protocol.md,
         // "Several families": resync = `/me`, each family, then `/chats`).
         scope.launch {
-            familyRepository.familiesAdded.collect { runCatching { syncEngine.resync() } }
+            familyRepository.familiesAdded.collect { val _ = runCatching { syncEngine.resync() } }
         }
         scope.launch {
             // A returning network is a trigger (docs/protocol.md, "Sending
@@ -114,7 +114,7 @@ class ChatSocketManager @Inject constructor(
             // resync: the socket loop is already re-dialling on this same
             // signal and will resync when it lands.
             connectivity.onAvailable.collect {
-                runCatching { messageRepository.flushPending() }
+                val _ = runCatching { messageRepository.flushPending() }
             }
         }
 
@@ -167,12 +167,12 @@ class ChatSocketManager @Inject constructor(
                     val openedAt = SystemClock.elapsedRealtime()
                     // The wire may have been dark for any amount of time —
                     // REST is the truth, go fetch it.
-                    runCatching { syncEngine.resync() }
+                    val _ = runCatching { syncEngine.resync() }
                     // Push-token upkeep piggybacks the resync moment: a
                     // registration that failed at login is retried here;
                     // an unchanged token no-ops (protocol: re-POST /devices
                     // on rotation, not on every connect).
-                    runCatching { pushTokenRepository.registerCurrentToken() }
+                    val _ = runCatching { pushTokenRepository.registerCurrentToken() }
                     socket.state.first { it == SocketState.Disconnected }
                     if (BackoffPolicy.earnsReset(
                             openedElapsedMillis = openedAt,

@@ -798,6 +798,17 @@ pub async fn scrub_account(
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
+    //     The facts this account gave any family's assistant, with their
+    //     embeddings (protocol.md, "The family's own assistant"). Unlike a
+    //     message, a fact has no tombstone to stand under: it is somebody's
+    //     words the assistant would go on repeating, and the account was
+    //     the only thing that could have taken them back. Leaving a family
+    //     keeps them; deleting the account does not. The CASCADE on
+    //     `users` never fires here, for `member_blocks`'s reason.
+    sqlx::query("DELETE FROM assistant_facts WHERE added_by = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = $1")
         .bind(user_id)
         .execute(&mut *tx)
@@ -1210,7 +1221,8 @@ pub async fn me(auth: AuthUser, State(state): State<AppState>) -> Result<Respons
                 f.created_at AS family_created_at, f.owner_user_id, f.invite_code,
                 f.language, f.max_members, f.ai_history, f.ai_vision,
                 f.ai_history_photos, f.ai_greeting, f.ai_faces, f.ai_transcripts,
-                f.ai_lookups, f.greeting_places, f.plan, f.unpaid_since
+                f.ai_lookups, f.greeting_places, f.ai_instructions, f.ai_facts,
+                f.ai_facts_editors, f.plan, f.unpaid_since
          FROM family_members fm
          JOIN families f ON f.id = fm.family_id
          WHERE fm.user_id = $1
@@ -1271,6 +1283,15 @@ pub async fn me(auth: AuthUser, State(state): State<AppState>) -> Result<Respons
                 // And the place names the greeting sends to the weather
                 // provider — the owner's words, which every member may read.
                 greeting_places: row.json(&state.keys, "greeting_places")?,
+                // And the eighth, which decides whether the facts the family
+                // saved leave with a question, with who may add them and
+                // the owner's instructions every answer follows
+                // (protocol.md, "The family's own assistant").
+                ai_instructions: row
+                    .text_opt(&state.keys, "ai_instructions")?
+                    .unwrap_or_default(),
+                ai_facts: row.get("ai_facts"),
+                ai_facts_editors: row.get("ai_facts_editors"),
                 // And what payment means for it (protocol.md, "Paid
                 // families"), from the one helper `to_api` uses too.
                 member_ceiling: paid.member_ceiling,

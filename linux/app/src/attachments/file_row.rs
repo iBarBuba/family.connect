@@ -2,17 +2,18 @@
 //! start and its extension stay readable (Pango's middle ellipsis at the width of `NAME_ROOM`
 //! characters, the room `attachment_files::middle_truncate` counts for the other clients) — its
 //! size in the reader's decimal format (`media_text::display_size`: "Zero KB" and "%lld bytes" are
-//! the catalogue's), and two buttons: Save… (where the person chooses) and Open (a copy handed to
-//! whatever opens that kind of file here). Inside the reader's own balloon the card goes
-//! translucent white (`fc-own-bubble .fc-attach-card`).
+//! the catalogue's), and two buttons: Save… (where the person chooses, starting in Downloads) and
+//! Open file (a copy handed to whatever opens that kind of file here) — the same two the message's
+//! menu offers (#186), each saying how it went ([`saving::report`]). Inside the reader's own balloon
+//! the card goes translucent white (`fc-own-bubble .fc-attach-card`).
 
 use adw::prelude::*;
-use fc_core::protocol::AttachmentDto;
+use fc_core::protocol::{AttachmentDto, MessageDto};
 use fc_core::text::media_text;
 use fc_core::text::string_catalog::StringCatalog;
 use fc_text::media;
 
-use super::saving::{self, Outcome};
+use super::saving;
 use crate::shell::Shell;
 
 /// How many characters of a name a row shows before it gives up the middle.
@@ -20,8 +21,8 @@ pub const NAME_ROOM: usize = 32;
 /// The row's width (the Mac's file row in a bubble).
 pub const WIDTH: i32 = 260;
 
-/// The file row of `attachment`.
-pub fn row(attachment: &AttachmentDto, own: bool) -> gtk::Widget {
+/// The file row of `attachment`, one of `message`'s.
+pub fn row(message: &MessageDto, attachment: &AttachmentDto, own: bool) -> gtk::Widget {
     let shell = Shell::get();
     let say = &shell.say;
     let _ = own;
@@ -68,8 +69,10 @@ pub fn row(attachment: &AttachmentDto, own: bool) -> gtk::Widget {
         .css_classes(["flat", "circular"])
         .build();
     save.update_property(&[gtk::accessible::Property::Label(say.get("Save…"))]);
+    // A VERB: the catalogue's "Open" is the join policy's adjective ("Offen", "Ouverte",
+    // "Открытая"), which is what this button said in every translation until #186.
     let open = gtk::Button::builder()
-        .label(say.get("Open"))
+        .label(say.get("Open file"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
@@ -91,16 +94,15 @@ pub fn row(attachment: &AttachmentDto, own: bool) -> gtk::Widget {
     ))]);
 
     let held = attachment.clone();
+    let name = saving::save_name(attachment, message);
     save.connect_clicked(move |button| {
-        let (held, button) = (held.clone(), button.clone());
+        let (held, button, name) = (held.clone(), button.clone(), name.clone());
         glib::spawn_future_local(async move {
             button.set_sensitive(false);
             let parent = button.root().and_downcast::<gtk::Window>();
-            let outcome = saving::save(parent, &held).await;
+            let outcome = saving::save(parent, &held, &name).await;
             button.set_sensitive(true);
-            if let Outcome::Failed(sentence) = outcome {
-                saving::alert(Some(button.upcast_ref()), &sentence);
-            }
+            saving::report(button.upcast_ref(), &outcome);
         });
     });
     let held = attachment.clone();
@@ -111,9 +113,7 @@ pub fn row(attachment: &AttachmentDto, own: bool) -> gtk::Widget {
             let parent = button.root().and_downcast::<gtk::Window>();
             let outcome = saving::open(parent, &held).await;
             button.set_sensitive(true);
-            if let Outcome::Failed(sentence) = outcome {
-                saving::alert(Some(button.upcast_ref()), &sentence);
-            }
+            saving::report(button.upcast_ref(), &outcome);
         });
     });
     card.upcast()

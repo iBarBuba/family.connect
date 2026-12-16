@@ -84,6 +84,9 @@ pub enum Panel {
 pub struct Viewing {
     pub items: Vec<crate::model::Attachment>,
     pub index: usize,
+    /// When they were sent (milliseconds since the epoch): the saved file's
+    /// name (#187).
+    pub sent_at: Option<i64>,
 }
 
 /// A chat, as it stood when it had loaded and before it was read.

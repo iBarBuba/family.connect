@@ -28,7 +28,13 @@
 
 package me.nettrash.familyconnect.ui.chat
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.widget.MediaController
+import android.widget.Toast
 import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -51,7 +57,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -65,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,19 +88,27 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import kotlinx.coroutines.launch
 import me.nettrash.familyconnect.R
 import me.nettrash.familyconnect.data.net.dto.AttachmentDto
+import me.nettrash.familyconnect.data.repo.PhotoCopyAvailability
+import me.nettrash.familyconnect.data.repo.PhotoTransfer
 import me.nettrash.familyconnect.ui.components.AnimationPlayback
 import me.nettrash.familyconnect.ui.components.AttachmentAlbum
 import me.nettrash.familyconnect.ui.components.LocalAttachments
 import me.nettrash.familyconnect.ui.components.LoopSource
 import me.nettrash.familyconnect.ui.components.LoopingVideo
 import me.nettrash.familyconnect.ui.components.rememberAttachmentImage
+import me.nettrash.familyconnect.util.AttachmentSaving
 import kotlin.math.abs
 
 /**
@@ -99,7 +117,9 @@ import kotlin.math.abs
  * position and its socket without a navigation round trip.
  *
  * Share and Save act on the page SHOWING, whichever the album was opened
- * on — the buttons read the pager, not the album value. Paging is off
+ * on — the buttons read the pager, not the album value. Save offers
+ * "Save to gallery" where the gallery takes the item and "Save to…" for
+ * every one (#138, [AttachmentSaving]). Paging is off
  * while the photo on screen is zoomed in: a drag then pans the photo, and
  * a page turn under a pan is the one thing a zoomed-in reader never means.
  */
@@ -108,7 +128,7 @@ fun AttachmentViewer(
     album: AttachmentAlbum,
     streamUrl: suspend (Long) -> Pair<String, Map<String, String>>?,
     onShare: (AttachmentDto) -> Unit,
-    onSave: (AttachmentDto) -> Unit,
+    onSave: (AttachmentDto, AttachmentSaving.Action) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val items = album.items
@@ -118,6 +138,69 @@ fun AttachmentViewer(
     // and the page reports itself out again when it resets or leaves.
     var zoomedPage by remember { mutableStateOf<Int?>(null) }
     val current = items[pager.currentPage]
+    val attachments = LocalAttachments.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photoLabel = stringResource(R.string.s_photo)
+    // Android 8 cannot reliably grant cross-app clipboard reads of a private URI.
+    val copyCandidate = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && PhotoTransfer.accepts(current)
+    val page = pager.currentPage
+    val selected = !pager.isScrollInProgress && pager.settledPage == page
+    val decoded = if (copyCandidate && selected) attachments?.cached(current.id, preview = false) else null
+    val selection = remember(current, page, selected) { ViewerCopySelection(page) }
+    val liveSelection by rememberUpdatedState(selection)
+    val isCurrent = { selection.isCurrent(liveSelection, pager.currentPage, pager.settledPage, pager.isScrollInProgress) }
+    val availability = remember(selection, attachments, decoded) {
+        mutableStateOf<PhotoCopyAvailability?>(null)
+    }
+    var transferring by remember { mutableStateOf(false) }
+
+    LaunchedEffect(availability, copyCandidate) {
+        if (copyCandidate && selected) {
+            availability.value = attachments?.photoCopyAvailability(current) ?: PhotoCopyAvailability.Unavailable
+        }
+    }
+    val copyPhoto: () -> Unit = {
+        if (availability.value == PhotoCopyAvailability.Still && !transferring && attachments != null &&
+            isCurrent()
+        ) {
+            transferring = true
+            scope.launch {
+                try {
+                    val transferred = attachments.transferCachedPhoto(current) { file ->
+                        if (!isCurrent()) {
+                            false
+                        } else {
+                            runCatching {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                val clip = ClipData.newUri(context.contentResolver, photoLabel, uri)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    clip.description.extras = PersistableBundle().apply {
+                                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                    }
+                                }
+                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                                true
+                            }.getOrDefault(false)
+                        }
+                    }
+                    if (!transferred && isCurrent()) {
+                        val refreshed = attachments.photoCopyAvailability(current)
+                        if (isCurrent()) {
+                            availability.value = refreshed
+                            if (refreshed != PhotoCopyAvailability.Animated) {
+                                Toast.makeText(context, R.string.s_full_image_unavailable, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    } else if (transferred && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, R.string.s_copied, Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    transferring = false
+                }
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -159,64 +242,156 @@ fun AttachmentViewer(
                     }
                 }
             }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color.Black.copy(alpha = 0.45f),
-                    contentColor = Color.White,
-                ),
-            ) {
-                Icon(imageVector = Icons.Filled.Close, contentDescription = stringResource(R.string.s_close))
-            }
-            if (items.size > 1) {
-                // "2 of 5", in the buttons' own capsule so the top edge
-                // reads as one row of chrome. Absent on a lone photo: a
-                // "1 of 1" would only say the viewer has nothing to page.
-                Text(
-                    text = stringResource(R.string.s_n_of_m, pager.currentPage + 1, items.size),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp + 8.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+            // "2 of 5", in the buttons' own capsule so the top edge
+            // reads as one row of chrome. Absent on a lone photo: a
+            // "1 of 1" would only say the viewer has nothing to page.
+            AttachmentViewerToolbar(
+                modifier = Modifier.align(Alignment.TopCenter),
+                counter = if (items.size > 1) stringResource(R.string.s_n_of_m, page + 1, items.size) else null,
+                copyAvailability = availability.value,
+                transferring = transferring,
+                onCopy = copyPhoto,
+                offersGallery = AttachmentSaving.offersGallery(current),
+                onShare = { onShare(current) },
+                onSave = { action -> onSave(current, action) },
+                onDismiss = onDismiss,
+            )
+            if (availability.value == PhotoCopyAvailability.Unavailable) {
+                ViewerLabel(
+                    text = stringResource(R.string.s_full_image_unavailable),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
                 )
-            }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IconButton(
-                    onClick = { onSave(current) },
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.45f),
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = stringResource(R.string.s_save_to_gallery),
-                    )
-                }
-                IconButton(
-                    onClick = { onShare(current) },
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.45f),
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Icon(imageVector = Icons.Filled.Share, contentDescription = stringResource(R.string.s_share))
-                }
             }
         }
     }
+}
+
+/** A transfer started on a page cannot publish after its selection has changed. */
+internal class ViewerCopySelection(private val page: Int) {
+    fun isCurrent(active: ViewerCopySelection, current: Int, settled: Int, scrolling: Boolean): Boolean =
+        this === active && !scrolling && current == page && settled == page
+}
+
+@Composable
+internal fun AttachmentViewerToolbar(
+    modifier: Modifier,
+    counter: String?,
+    copyAvailability: PhotoCopyAvailability?,
+    transferring: Boolean,
+    /** Whether the page showing may go to the gallery ([AttachmentSaving.offersGallery]). */
+    offersGallery: Boolean,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onSave: (AttachmentSaving.Action) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = IconButtonDefaults.iconButtonColors(
+        containerColor = Color.Black.copy(alpha = 0.45f),
+        contentColor = Color.White,
+        disabledContentColor = Color.White.copy(alpha = 0.45f),
+    )
+    Layout(
+        modifier = modifier.padding(12.dp),
+        content = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = onDismiss, colors = colors) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.s_close))
+                }
+                if (copyAvailability == PhotoCopyAvailability.Still ||
+                    copyAvailability == PhotoCopyAvailability.Unavailable
+                ) {
+                    IconButton(
+                        onClick = onCopy,
+                        enabled = copyAvailability == PhotoCopyAvailability.Still && !transferring,
+                        colors = colors,
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, stringResource(R.string.s_copy_image))
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ViewerSaveButton(offersGallery = offersGallery, colors = colors, onSave = onSave)
+                IconButton(onClick = onShare, colors = colors) {
+                    Icon(Icons.Filled.Share, stringResource(R.string.s_share))
+                }
+            }
+            if (counter != null) ViewerLabel(counter)
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val leading = measurables[0].measure(loose)
+        val trailing = measurables[1].measure(loose.copy(maxWidth = (loose.maxWidth - leading.width).coerceAtLeast(0)))
+        val label = measurables.getOrNull(2)?.measure(loose)
+        val buttonsHeight = maxOf(leading.height, trailing.height)
+        val labelX = (constraints.maxWidth - (label?.width ?: 0)) / 2
+        // At narrow widths or large fonts, keep the counter centred just below the buttons.
+        val labelY = if (labelX >= maxOf(leading.width, trailing.width)) 8.dp.roundToPx()
+        else buttonsHeight + 4.dp.roundToPx()
+        val height = maxOf(buttonsHeight, label?.let { labelY + it.height } ?: 0)
+        layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            leading.placeRelative(0, 0)
+            trailing.placeRelative(constraints.maxWidth - trailing.width, 0)
+            label?.placeRelative(labelX, labelY)
+        }
+    }
+}
+
+/**
+ * Save (#138): a menu of "Save to gallery" and "Save to…" where the
+ * gallery takes the page showing; on a sticker or a video message, which
+ * it does not, the button IS "Save to…" — a menu of one is a second tap
+ * for nothing.
+ */
+@Composable
+private fun ViewerSaveButton(
+    offersGallery: Boolean,
+    colors: androidx.compose.material3.IconButtonColors,
+    onSave: (AttachmentSaving.Action) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = {
+                if (offersGallery) expanded = true else onSave(AttachmentSaving.Action.SAVE_TO)
+            },
+            colors = colors,
+        ) {
+            Icon(
+                Icons.Filled.Download,
+                stringResource(if (offersGallery) R.string.s_save else R.string.s_save_to),
+            )
+        }
+        DropdownMenu(expanded = expanded && offersGallery, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.s_save_to_gallery)) },
+                onClick = {
+                    expanded = false
+                    onSave(AttachmentSaving.Action.GALLERY)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.s_save_to)) },
+                onClick = {
+                    expanded = false
+                    onSave(AttachmentSaving.Action.SAVE_TO)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ViewerLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        textAlign = TextAlign.Center,
+        color = Color.White,
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /**

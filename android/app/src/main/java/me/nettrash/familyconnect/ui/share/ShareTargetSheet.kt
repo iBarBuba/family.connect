@@ -161,7 +161,7 @@ fun ShareTargetSheet(
             else -> Column {
                 list.forEach { chat ->
                     ListItem(
-                        headlineContent = { Text(chat.title) },
+                        content = { Text(chat.title) },
                         leadingContent = {
                             // The same marks the chat list draws: the family
                             // chat is everyone's, so no one person's color.

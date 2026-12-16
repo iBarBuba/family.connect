@@ -5,18 +5,19 @@
 //! double-click toggles 1× and 2×, a pinch (a browser's ctrl-wheel) or the
 //! buttons go between — and pans by dragging once it is bigger than the
 //! window. A video plays in the browser's own player, which brings full
-//! screen and picture-in-picture with it. Save hands over the ORIGINAL,
-//! never the preview a bubble draws.
+//! screen and picture-in-picture with it. Download (and Share… where the
+//! browser can share files) hands over the ORIGINAL, never the preview a
+//! bubble draws, under the name every client gives it (#187).
 
 use fc_text::i18n::{t, t2};
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 use yew::prelude::*;
 
-use crate::media::{download, use_media, Variant};
+use crate::media::{download, use_media, MediaLoader, Variant};
 use crate::model::Attachment;
+use crate::saving;
 use crate::views::animation::AnimationView;
-use crate::views::attachments::file_name;
 
 /// The zoom a photo may go to.
 pub const MAX_ZOOM: f64 = 6.0;
@@ -35,8 +36,15 @@ pub fn zoom_step(scale: f64, direction: f64) -> f64 {
 pub struct ViewerProps {
     pub items: Vec<Attachment>,
     pub index: usize,
+    /// When they were sent (milliseconds since the epoch): what a download
+    /// is named after.
+    #[prop_or_default]
+    pub sent_at: Option<i64>,
     pub on_step: Callback<usize>,
     pub on_close: Callback<()>,
+    /// A share that failed, said where the chat says things.
+    #[prop_or_default]
+    pub on_notice: Callback<String>,
 }
 
 #[function_component(Viewer)]
@@ -85,7 +93,9 @@ pub fn viewer(props: &ViewerProps) -> Html {
                 if count > 1 {
                     <span class="viewer-position">{ t2("%lld of %lld", &(index + 1).to_string(), &count.to_string()) }</span>
                 }
-                <SaveButton attachment={item.clone()} />
+                <SaveButtons attachment={item.clone()}
+                             name={saving::save_name(&item, &props.items, props.sent_at)}
+                             on_notice={props.on_notice.clone()} />
                 <button class="link" onclick={close} aria-label={t("Close")}>{ "✕" }</button>
             </header>
             <div class="viewer-stage">
@@ -112,18 +122,49 @@ struct ItemProps {
     attachment: Attachment,
 }
 
-/// Save — the original's bytes, once this tab has them.
-#[function_component(SaveButton)]
-fn save_button(props: &ItemProps) -> Html {
+#[derive(Properties, PartialEq)]
+struct SaveProps {
+    attachment: Attachment,
+    /// What it is saved as (`fc_text::saving::save_name`).
+    name: String,
+    on_notice: Callback<String>,
+}
+
+/// Download — and Share… where the browser can share files — once this tab
+/// has the original's bytes: Share… must be called inside the click, so it
+/// is drawn only when there is nothing left to fetch.
+#[function_component(SaveButtons)]
+fn save_buttons(props: &SaveProps) -> Html {
+    let loader = use_context::<MediaLoader>();
     let url = use_media(props.attachment.id, Variant::Original, true);
-    let name = file_name(&props.attachment);
-    let save = url
-        .clone()
-        .map(|url| Callback::from(move |_: MouseEvent| download(&url, &name)));
+    let mime = props.attachment.mime.clone().unwrap_or_default();
+    let can_share = *use_memo(mime.clone(), |mime| saving::can_share_files(mime));
+    let download = url.clone().map(|url| {
+        let name = props.name.clone();
+        Callback::from(move |_: MouseEvent| download(&url, &name))
+    });
+    let share = loader.filter(|_| url.is_some() && can_share).map(|loader| {
+        let (id, name, on_notice) = (
+            props.attachment.id,
+            props.name.clone(),
+            props.on_notice.clone(),
+        );
+        Callback::from(
+            move |_: MouseEvent| match saving::held_original(&loader, id) {
+                Some(blob) => saving::share(&blob, &name, &mime, on_notice.clone()),
+                None => on_notice.emit(t("Couldn't share that file.").to_string()),
+            },
+        )
+    });
     html! {
-        <button class="secondary" onclick={save.clone().unwrap_or_default()} disabled={save.is_none()}>
-            { t("Save…") }
-        </button>
+        <>
+            if let Some(share) = share {
+                <button class="secondary" onclick={share}>{ t("Share…") }</button>
+            }
+            <button class="secondary" onclick={download.clone().unwrap_or_default()} disabled={download.is_none()}>
+                { t("Download") }
+            </button>
+        </>
     }
 }
 

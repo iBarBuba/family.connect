@@ -93,6 +93,11 @@ struct FamilyManageView: View {
                         session.applyFamily(updated)
                     }
                 }
+            } else if let family = settingsModel.family {
+                // A member READS what the owner set for the family's own
+                // assistant, and every member may open the family's facts
+                // (docs/protocol.md, "The family's own assistant").
+                FamilyAssistantMemberSection(family: family)
             }
             // Outside the owner's block on purpose: ANYBODY in the family
             // may add a sticker, and whoever added one may take it out
@@ -430,6 +435,9 @@ struct FamilyManageView: View {
                     aiTranscripts: updated.aiTranscripts,
                     aiLookups: updated.aiLookups,
                     greetingPlaces: updated.greetingPlaces,
+                    aiInstructions: updated.aiInstructions,
+                    aiFacts: updated.aiFacts,
+                    aiFactsEditors: updated.aiFactsEditors,
                     maxMembers: updated.maxMembers,
                     plan: updated.plan,
                     memberCeiling: updated.memberCeiling,
@@ -738,6 +746,9 @@ struct FamilyManageView: View {
                         aiTranscripts: family.aiTranscripts,
                         aiLookups: family.aiLookups,
                         greetingPlaces: family.greetingPlaces,
+                        aiInstructions: family.aiInstructions,
+                        aiFacts: family.aiFacts,
+                        aiFactsEditors: family.aiFactsEditors,
                         maxMembers: family.maxMembers,
                         plan: family.plan,
                         memberCeiling: family.memberCeiling,
@@ -770,6 +781,9 @@ struct FamilyManageView: View {
                     aiTranscripts: updated.aiTranscripts,
                     aiLookups: updated.aiLookups,
                     greetingPlaces: updated.greetingPlaces,
+                    aiInstructions: updated.aiInstructions,
+                    aiFacts: updated.aiFacts,
+                    aiFactsEditors: updated.aiFactsEditors,
                     // From the RESPONSE, not the held copy: unlike the
                     // invite code, the cap is not owner-gated, so the
                     // server's answer is complete and authoritative — and

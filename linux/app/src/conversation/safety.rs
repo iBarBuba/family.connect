@@ -208,23 +208,3 @@ pub fn block(anchor: &impl IsA<gtk::Widget>, connection: &Rc<Connection>, user_i
         }
     });
 }
-
-/// Save… a message's first attachment (`win.message-save`): P2's `attachments::saving::save` — the
-/// ORIGINAL through the attachment cache, written where the person chooses with its own safe name
-/// suggested; a failure is said (`Outcome::Failed`'s sentence), never silent.
-pub fn save_attachment(anchor: &impl IsA<gtk::Widget>, message: &MessageDto) {
-    let Some(attachment) = message.media().first().cloned() else {
-        return;
-    };
-    let window = anchor
-        .root()
-        .and_then(|root| root.downcast::<gtk::Window>().ok());
-    let anchor = anchor.clone().upcast::<gtk::Widget>();
-    glib::spawn_future_local(async move {
-        if let crate::attachments::saving::Outcome::Failed(sentence) =
-            crate::attachments::saving::save(window, &attachment).await
-        {
-            crate::attachments::saving::alert(Some(&anchor), &sentence);
-        }
-    });
-}

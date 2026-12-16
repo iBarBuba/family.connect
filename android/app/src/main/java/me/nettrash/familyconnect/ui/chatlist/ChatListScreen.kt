@@ -413,7 +413,7 @@ private fun NewChatPicker(
     // A group is started from the same sheet a direct chat is
     // (docs/groups-2026-10-21.md, §6: "in the New Chat sheet").
     ListItem(
-        headlineContent = { Text(stringResource(R.string.s_new_group)) },
+        content = { Text(stringResource(R.string.s_new_group)) },
         leadingContent = {
             Box(
                 modifier = Modifier
@@ -440,7 +440,7 @@ private fun NewChatPicker(
     } else {
         members.forEach { member ->
             ListItem(
-                headlineContent = { Text(member.displayName) },
+                content = { Text(member.displayName) },
                 supportingContent = { Text("@${member.username}") },
                 leadingContent = {
                     Avatar(

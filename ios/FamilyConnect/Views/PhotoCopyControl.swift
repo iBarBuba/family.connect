@@ -69,7 +69,7 @@ struct PhotoCopyControl: View {
 
         var message: String {
             switch self {
-            case .copied: String(localized: "Photo copied")
+            case .copied: String(localized: "Image copied")
             case .unavailable: String(localized: "Full image unavailable")
             }
         }

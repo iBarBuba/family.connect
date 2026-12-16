@@ -12,12 +12,14 @@
 //! | Module | What |
 //! | --- | --- |
 //! | [`birthday`] | the birthday editor (Settings' own, the owner's for any member) |
+//! | [`facts`] | the family's own assistant for everybody: the owner's instructions read-only, Family Facts, and Add |
 //! | [`groups`] | New Group and Group Info (`GroupModel`, `group_rules`) |
 //! | [`member`] | a member row's menu: Message, Report…, Block, Birthday…, Reset Password…, Remove |
 //! | [`words`] | the sentences fc-logic looks up through a variable, said literally (pure, tested) |
 
 pub mod assistant;
 pub mod birthday;
+pub mod facts;
 pub mod groups;
 pub mod member;
 pub mod words;
@@ -95,6 +97,20 @@ pub struct FamilyDialog {
     /// Set while `rebuild` replaces the controls, so a field losing its focus to the redraw saves
     /// nothing.
     drawing: Cell<bool>,
+    /// The owner's instructions field, made once and moved into each redraw, so the words, the
+    /// caret and an undo survive it (`assistant`).
+    instructions: RefCell<Option<Rc<assistant::InstructionsField>>>,
+    /// What the owner has typed while it differs from the server's text: never overwritten by a
+    /// redraw.
+    instructions_draft: RefCell<Option<String>>,
+    /// The family the instructions field was last drawn for: its draft and refusal are that
+    /// family's, never another's.
+    instructions_family: Cell<Option<i64>>,
+    /// Why the last save of the instructions was refused, until they are written again.
+    instructions_refusal: RefCell<Option<String>>,
+    saving_instructions: Cell<bool>,
+    /// The family's facts as last read, for the family they were read for (`facts`).
+    facts: RefCell<facts::Held>,
 }
 
 impl std::fmt::Debug for FamilyDialog {
@@ -126,16 +142,24 @@ impl FamilyDialog {
             places: RefCell::default(),
             saving_places: Cell::new(false),
             drawing: Cell::new(false),
+            instructions: RefCell::new(None),
+            instructions_draft: RefCell::new(None),
+            instructions_family: Cell::new(None),
+            instructions_refusal: RefCell::new(None),
+            saving_instructions: Cell::new(false),
+            facts: RefCell::default(),
         });
         family.follow(&shell);
         {
             let weak = Rc::downgrade(&family);
             family.dialog.connect_closed(move |_| {
-                // Places typed and not yet saved go now (the Mac saves them as its sheet closes).
+                // Places typed and not yet saved go now (the Mac saves them as its sheet closes), and
+                // so do the owner's instructions.
                 if let (Some(family), Some(connection)) =
                     (weak.upgrade(), Shell::get().connection())
                 {
                     family.save_places(&connection);
+                    family.save_instructions(&connection);
                 }
                 OPEN.with(|open| open.borrow_mut().take());
             });
@@ -200,6 +224,9 @@ impl FamilyDialog {
         let Some(connection) = Shell::get().connection() else {
             return;
         };
+        // The family's facts take no frame: read every time the dialog opens or shows another
+        // family.
+        self.load_facts();
         let weak = Rc::downgrade(self);
         ui::spawn(async move {
             let model = family_model(&connection);
@@ -331,6 +358,15 @@ impl FamilyDialog {
         }
         *self.member_rows.borrow_mut() = rows;
         content.append(&members);
+
+        // The family's own assistant, for everybody: the owner's instructions as other members read
+        // them, and the family's facts.
+        if let Some(group) = facts::member_instructions(&state) {
+            content.append(&group);
+        }
+        if let Some(group) = facts::group(self, &state, &present) {
+            content.append(&group);
+        }
 
         // The family's pack (P2's "Family Stickers" dialog), on a server that keeps one.
         if crate::attachments::pack::offered(&connection.stickers) {

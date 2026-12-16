@@ -254,7 +254,7 @@ class PageTransactionTest {
         // they name must still be there for them.
         val failing = object : DbTransactions {
             override suspend fun <R> run(block: suspend () -> R): R = db.withTransaction {
-                block()
+                val _ = block()
                 throw IllegalStateException("the commit failed")
             }
         }

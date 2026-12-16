@@ -287,8 +287,16 @@ mod tests {
 
     /// Runs `body` to completion on a fresh main context made the thread's default — the
     /// server and the client both live on it, as everything lives on GTK's in the app.
+    ///
+    /// The context is never freed, as GTK's is not (issue #178). A dropped socket leaves its
+    /// close-grace task on it, and libsoup's worker threads hold references to it for a while;
+    /// were the last of those dropped on a worker, the context would be finalised there — and
+    /// with it the task's future, which may die only on this thread: glib aborts the whole test
+    /// binary ("Value dropped on a different thread"). A few kilobytes per test, for one run.
     fn on_main_context<F: Future<Output = ()>>(body: impl FnOnce() -> F) {
+        crate::services::soup_http::soup_ready();
         let context = glib::MainContext::new();
+        std::mem::forget(context.clone());
         context
             .with_thread_default(|| context.block_on(body()))
             .expect("the context is free");

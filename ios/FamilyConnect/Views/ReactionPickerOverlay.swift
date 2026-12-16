@@ -176,18 +176,6 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// The system's "Save to Files" picker, exporting a COPY of one file — a
-/// voice or video message from its menu (#79). The file stays where it is.
-struct FileExportPicker: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-    }
-
-    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
-}
-
 /// The actions under the bubble, beside the reaction capsule above it.
 /// All three are local — the message text is already in hand, and Reply
 /// only primes the composer — so none waits on the network. The parent
@@ -224,11 +212,24 @@ struct MessageContextMenu: View {
     var onTranscript: () -> Void = {}
     /// Moves round 1× → 1.5× → 2×; the menu stays open to show it.
     var onSpeed: () -> Void = {}
-    var onSaveToFiles: () -> Void = {}
+    /// What the message's save rows act on (#138, `AttachmentSaving`):
+    /// the attachments Photos takes, and the ones with a file at all. One
+    /// saves at a tap; several open the save page, which lists them so the
+    /// person picks one. A recording's Save to Files is its one file.
+    var photoChoices: [AttachmentSaving.Choice] = []
+    var fileChoices: [AttachmentSaving.Choice] = []
+    var onSave: (AttachmentSaving.Choice, AttachmentSaving.Destination) -> Void = { _, _ in }
+    /// False when there is nothing to hand the share sheet: no words and no
+    /// attachment with a file — a location on its own (#138).
+    var canShare: Bool = true
     /// Only the author may edit, and only once the message has an id.
     var canEdit: Bool = false
     /// A photo sent without a caption has nothing to copy.
     var canCopy: Bool = true
+    /// "Add to Family Facts": the message's words, for somebody who may add
+    /// a fact (`FamilyFacts.offersFromMessage`, #166).
+    var canAddFact: Bool = false
+    var onAddFact: () -> Void = {}
     /// Somebody else's acked message, from a real member. Never the
     /// assistant: its reserved account is deliberately absent from the
     /// roster, so reporting or blocking it would name a non-member and the
@@ -265,8 +266,11 @@ struct MessageContextMenu: View {
     /// anything after Share broke it two ways at once, a missing divider
     /// (1pt, invisible) and a stale row count (45pt, not).
     private enum Item: Hashable {
-        case reply, thread, showText, hideText, speed, saveToFiles, fullScreen, edit, copy, share
+        case reply, thread, showText, hideText, speed, saveToFiles, fullScreen, edit, copy, addFact, share
+        case saveToPhotos
         case safety, back, report, block, unblock
+        /// A row of the save page: the n-th choice for its destination.
+        case saveChoice(Int)
     }
 
     /// Which page the menu is showing.
@@ -276,13 +280,19 @@ struct MessageContextMenu: View {
     /// the panel from `size(...)` BEFORE this view lays out, so a page it
     /// cannot see is a panel placed for one row count and drawn with
     /// another.
-    enum Page: Hashable { case main, safety }
+    enum Page: Hashable {
+        case main, safety
+        /// The save page (#138): which of the message's attachments to save
+        /// there, when it has more than one.
+        case save(AttachmentSaving.Destination)
+    }
 
     private static func items(
         canReply: Bool, canViewThread: Bool, canOpenFullScreen: Bool, canEdit: Bool,
         canCopy: Bool, canReport: Bool, blockState: BlockState?, page: Page,
         isRecording: Bool = false, transcriptRow: TranscriptStore.MenuRow? = nil,
-        offersSpeed: Bool = false
+        offersSpeed: Bool = false, canAddFact: Bool = false,
+        canShare: Bool = true, photoTargets: Int = 0, fileTargets: Int = 0
     ) -> [Item] {
         let hasSafety = canReport || blockState != nil
         switch page {
@@ -305,10 +315,20 @@ struct MessageContextMenu: View {
                 if canOpenFullScreen { items.append(.fullScreen) }
                 if canEdit { items.append(.edit) }
                 if canCopy { items.append(.copy) }
-                items.append(.share)
+                if canAddFact { items.append(.addFact) }
+                if canShare { items.append(.share) }
+                // Saving (#138): every attachment with a file, not only a
+                // recording's. Photos first, where Photos takes it — it is
+                // where a phone keeps pictures.
+                if photoTargets > 0 { items.append(.saveToPhotos) }
+                if fileTargets > 0 { items.append(.saveToFiles) }
             }
             if hasSafety { items.append(.safety) }
             return items
+        case .save(let destination):
+            // `back` first, as on the Safety page.
+            let count = destination == .photos ? photoTargets : fileTargets
+            return [.back] + (0..<count).map(Item.saveChoice)
         case .safety:
             // `back` first: on a page reached by a tap, the way out is the
             // first thing to find, and it keeps the two destructive rows
@@ -332,12 +352,15 @@ struct MessageContextMenu: View {
     /// a row the body draws and this does not count mis-places the whole
     /// panel with no error anywhere.
     ///
-    /// The maximum is SIX rows: `canEdit` requires the message to be the
-    /// reader's own and `canReport`/`blockState` require it not to be, so
-    /// Edit can never coexist with Report or Block — and a recording offers
-    /// none of Edit, Copy or Share: Reply, View thread, Show text, then
-    /// Playback speed (voice) or Open Full Screen (video), Save to Files and
-    /// Safety.
+    /// The main page has at most EIGHT rows: `canEdit` requires the message
+    /// to be the reader's own and `canReport`/`blockState` require it not to
+    /// be, so Edit can never coexist with Report or Block — and a recording
+    /// offers none of Edit, Copy or Share: Reply, View thread, Show text,
+    /// then Playback speed (voice) or Open Full Screen (video), Save to Files
+    /// and Safety. A photo with words reaches eight: Reply, View thread,
+    /// Edit or Safety, Copy, Add to Family Facts, Share, Save to Photos and
+    /// Save to Files (#138). The save page is Back and one row per
+    /// attachment.
     static func size(
         canReply: Bool,
         canViewThread: Bool = false,
@@ -349,14 +372,20 @@ struct MessageContextMenu: View {
         page: Page = .main,
         isRecording: Bool = false,
         transcriptRow: TranscriptStore.MenuRow? = nil,
-        offersSpeed: Bool = false
+        offersSpeed: Bool = false,
+        canAddFact: Bool = false,
+        canShare: Bool = true,
+        photoTargets: Int = 0,
+        fileTargets: Int = 0
     ) -> CGSize {
         let n = CGFloat(
             items(
                 canReply: canReply, canViewThread: canViewThread,
                 canOpenFullScreen: canOpenFullScreen, canEdit: canEdit,
                 canCopy: canCopy, canReport: canReport, blockState: blockState, page: page,
-                isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed
+                isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed,
+                canAddFact: canAddFact, canShare: canShare,
+                photoTargets: photoTargets, fileTargets: fileTargets
             ).count)
         return CGSize(width: menuWidth, height: rowHeight * n + (n - 1))
     }
@@ -366,7 +395,9 @@ struct MessageContextMenu: View {
             canReply: canReply, canViewThread: canViewThread,
             canOpenFullScreen: canOpenFullScreen, canEdit: canEdit,
             canCopy: canCopy, canReport: canReport, blockState: blockState, page: page,
-            isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed)
+            isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed,
+            canAddFact: canAddFact, canShare: canShare,
+            photoTargets: photoChoices.count, fileTargets: fileChoices.count)
         return VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element) { index, item in
                 self.row(for: item)
@@ -415,8 +446,37 @@ struct MessageContextMenu: View {
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
             .accessibilityLabel(Text(String(localized: "Playback speed, \(speedLabel)")))
+        case .saveToPhotos:
+            row("Save to Photos", systemImage: "photo.badge.arrow.down", action: { save(to: .photos) })
         case .saveToFiles:
-            row("Save to Files", systemImage: "folder", action: onSaveToFiles)
+            row("Save to Files", systemImage: "folder", action: { save(to: .files) })
+        case .saveChoice(let index):
+            if case .save(let destination) = page {
+                let choices = destination == .photos ? photoChoices : fileChoices
+                if choices.indices.contains(index) {
+                    let choice = choices[index]
+                    // The label is a file's own name, or a kind word and a
+                    // number already in the reader's language — VERBATIM,
+                    // never looked up again.
+                    Button {
+                        onSave(choice, destination)
+                    } label: {
+                        Label {
+                            Text(verbatim: choice.label)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } icon: {
+                            Image(systemName: choice.systemImage)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .frame(height: Self.rowHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                }
+            }
         case .fullScreen:
             row(
                 "Open Full Screen", systemImage: "arrow.up.left.and.arrow.down.right",
@@ -425,10 +485,9 @@ struct MessageContextMenu: View {
             row("Edit", systemImage: "pencil", action: onEdit)
         case .copy:
             row("Copy", systemImage: "doc.on.doc", action: onCopy)
+        case .addFact:
+            row("Add to Family Facts", systemImage: "lightbulb", action: onAddFact)
         case .share:
-            // Share covers saving too: the sheet's own "Save Image" /
-            // "Save Video" put it in the library, and "Save to Files" puts
-            // it anywhere else. A second row would be the same action.
             row("Share", systemImage: "square.and.arrow.up", action: onShare)
         case .safety:
             // Groups Report and Block one level down. The label is a
@@ -450,6 +509,17 @@ struct MessageContextMenu: View {
             row("Block", systemImage: "hand.raised", action: onBlock, isDestructive: true)
         case .unblock:
             row("Unblock", systemImage: "hand.raised.slash", action: onUnblock)
+        }
+    }
+
+    /// One of the save rows: straight to `onSave` when there is one thing to
+    /// save, the save page when there are several.
+    private func save(to destination: AttachmentSaving.Destination) {
+        let choices = destination == .photos ? photoChoices : fileChoices
+        if choices.count == 1, let only = choices.first {
+            onSave(only, destination)
+        } else if choices.count > 1 {
+            onPage(.save(destination))
         }
     }
 

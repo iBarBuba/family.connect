@@ -74,7 +74,7 @@ class NotSentChipFitTest {
         val waveDp = wave.size.width / density
         val time = compose.onNodeWithTag("voice-chip-time", useUnmergedTree = true).fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
-        time.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        val _ = time.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
         assertWithMessage("$what: waveform width (dp)").that(waveDp).isAtLeast(MIN_WAVE_DP)
         // Whole: as wide as the words need, on one line.
         val layout = layouts.single()

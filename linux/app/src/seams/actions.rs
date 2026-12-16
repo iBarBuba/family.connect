@@ -32,7 +32,8 @@
 //! | `win.message-react` | `(xs)` message id, emoji | — | toggle that reaction (held → DELETE, else PUT) | P1 |
 //! | `win.message-show-text` | `x` | — | Show / Hide text (a recording's transcript) | P1 (+P3) |
 //! | `win.message-playback-speed` | `x` | — | the next voice speed | P1 (+P3) |
-//! | `win.message-save` | `x` | — | Save… | P1 (+P2) |
+//! | `win.message-save` | `(xx)` message id, attachment id | — | Save… that attachment (#186) | P1 (+P2) |
+//! | `win.message-open-file` | `(xx)` message id, attachment id | — | Open file: that file, in its app (#186) | #186 |
 //! | `win.message-open-full-screen` | `x` | — | the viewer | P1 (+P2) |
 //! | `win.message-copy` | `x` | — | Copy | P1 |
 //! | `win.message-view-thread` | `x` | — | Reply in Thread / the thread | P1 |
@@ -126,9 +127,11 @@ pub const MESSAGE_REPLY: ActionSpec = win("message-reply", Some("x"), &[]);
 pub const MESSAGE_REACT: ActionSpec = win("message-react", Some("(xs)"), &[]);
 pub const MESSAGE_SHOW_TEXT: ActionSpec = win("message-show-text", Some("x"), &[]);
 pub const MESSAGE_PLAYBACK_SPEED: ActionSpec = win("message-playback-speed", Some("x"), &[]);
-pub const MESSAGE_SAVE: ActionSpec = win("message-save", Some("x"), &[]);
+pub const MESSAGE_SAVE: ActionSpec = win("message-save", Some("(xx)"), &[]);
+pub const MESSAGE_OPEN_FILE: ActionSpec = win("message-open-file", Some("(xx)"), &[]);
 pub const MESSAGE_OPEN_FULL_SCREEN: ActionSpec = win("message-open-full-screen", Some("x"), &[]);
 pub const MESSAGE_COPY: ActionSpec = win("message-copy", Some("x"), &[]);
+pub const MESSAGE_ADD_TO_FACTS: ActionSpec = win("message-add-to-facts", Some("x"), &[]);
 pub const MESSAGE_VIEW_THREAD: ActionSpec = win("message-view-thread", Some("x"), &[]);
 pub const MESSAGE_EDIT: ActionSpec = win("message-edit", Some("x"), &[]);
 pub const MESSAGE_DELETE: ActionSpec = win("message-delete", Some("x"), &[]);
@@ -167,14 +170,16 @@ pub const WINDOW_ACTIONS: [ActionSpec; 6] = [
 ];
 
 /// The message menu's actions (P1 registers them on every window that shows a conversation).
-pub const MESSAGE_ACTIONS: [ActionSpec; 13] = [
+pub const MESSAGE_ACTIONS: [ActionSpec; 15] = [
     MESSAGE_REPLY,
     MESSAGE_REACT,
     MESSAGE_SHOW_TEXT,
     MESSAGE_PLAYBACK_SPEED,
     MESSAGE_SAVE,
+    MESSAGE_OPEN_FILE,
     MESSAGE_OPEN_FULL_SCREEN,
     MESSAGE_COPY,
+    MESSAGE_ADD_TO_FACTS,
     MESSAGE_VIEW_THREAD,
     MESSAGE_EDIT,
     MESSAGE_DELETE,

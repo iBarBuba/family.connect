@@ -26,6 +26,7 @@ struct State {
     routes: RefCell<Vec<Route>>,
     async_routes: RefCell<Vec<AsyncRoute>>,
     asked: RefCell<Vec<String>>,
+    calls: RefCell<Vec<String>>,
     bodies: RefCell<Vec<String>>,
 }
 
@@ -107,6 +108,12 @@ impl Server {
         self.0.asked.borrow().clone()
     }
 
+    /// Every request as "METHOD path", query aside, oldest first (`Calls`) — for the endpoints
+    /// whose one path takes several methods.
+    pub fn calls(&self) -> Vec<String> {
+        self.0.calls.borrow().clone()
+    }
+
     /// Every request body that carried one, in order (`Bodies`).
     pub fn bodies(&self) -> Vec<String> {
         self.0.bodies.borrow().clone()
@@ -120,6 +127,10 @@ impl Http for Server {
     ) -> LocalBoxFuture<'_, Result<HttpResponse, TransportError>> {
         let path = path_of(&request.url).to_string();
         self.0.asked.borrow_mut().push(path.clone());
+        self.0
+            .calls
+            .borrow_mut()
+            .push(format!("{} {}", request.method.as_str(), endpoint(&path)));
         if let Some(body) = &request.body {
             self.0
                 .bodies

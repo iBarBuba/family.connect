@@ -181,10 +181,12 @@ guesses to argue with; the costs are at today's Azure prices.
 | Pictures a month | 30 | the same |
 | Transcript minutes a month | 120 | the same |
 | Web searches a day | the existing `daily_searches_per_family` | as today: `web_search` is not offered |
+| Facts the family's assistant keeps (*added 2026-12-11, #154*) | 200 (`max_facts`), a count like the disk, not monthly | adding one answers `403 facts_allowance_used`; nothing is removed |
 
 - *(built)* A renewal date (`renews_at`) is shown as its UTC calendar day — always the 1st — while `delete_at` is
   shown in the reader's own zone; the clients had disagreed, and protocol.md now says so.
-- A month is the UTC calendar month. Usage is the sum of the family's `ai_usage` rows since the 1st.
+- A month is the UTC calendar month. Usage is the sum of the family's `ai_usage` rows since the 1st. *(#154)* The
+  tokens spent embedding the family's facts and questions are `ai_usage` rows too, so they count toward the tokens.
 - The check runs BEFORE a call, so one answer may overshoot by its own size and no call is ever cut off.
 - Free families have no allowance, as today.
 - **Family Statistics** gains an `allowance` block, shown only for a paid family: each limit with what is used and
@@ -199,8 +201,8 @@ rule `max_pack_items` follows.
   - `subscription_products: ["…family.monthly", "…family.yearly"]`;
   - `app_account_token: "uuid"`;
   - `subscription: {product_id, environment, expires_at, active, renews?} | null`, which is the caller's own;
-  - `paid_family_limits: {members, storage_bytes, ai_tokens, images, transcript_ms}`, so the purchase screen can say
-    what a family gets.
+  - `paid_family_limits: {members, storage_bytes, ai_tokens, images, transcript_ms, facts}`, so the purchase screen
+    can say what a family gets (`facts` since #154).
 - `PUT /me/subscription {transaction, renewal?}` → `200 {subscription}`. Errors:
   - `subscription_invalid` (400): verification failed, or the transaction is for another app or product;
   - `subscription_taken` (409);

@@ -20,6 +20,7 @@ package me.nettrash.familyconnect.ui.thread
 import me.nettrash.familyconnect.ui.chat.Transcripts
 import me.nettrash.familyconnect.data.repo.TranscriptRepository
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -55,6 +56,7 @@ import me.nettrash.familyconnect.data.repo.FamilyRepository
 import me.nettrash.familyconnect.data.net.dto.MentionDto
 import me.nettrash.familyconnect.data.net.ApiResult
 import me.nettrash.familyconnect.data.repo.AttachmentRepository
+import me.nettrash.familyconnect.data.repo.DocumentSaver
 import me.nettrash.familyconnect.data.repo.GallerySaver
 import me.nettrash.familyconnect.data.repo.MessageRepository
 import me.nettrash.familyconnect.data.settings.SettingsRepository
@@ -63,6 +65,7 @@ import me.nettrash.familyconnect.ui.chat.AssistantLookups
 import me.nettrash.familyconnect.ui.chat.ChatListItem
 import me.nettrash.familyconnect.ui.chat.ChatViewModel
 import me.nettrash.familyconnect.ui.chat.buildChatItems
+import me.nettrash.familyconnect.util.AttachmentSaving
 import me.nettrash.familyconnect.util.Clock
 import me.nettrash.familyconnect.util.resolvedDisplayNames
 import me.nettrash.familyconnect.data.repo.observeCurrentActiveMembers
@@ -334,14 +337,52 @@ class ThreadViewModel @Inject constructor(
     /** True when this device needs the legacy storage permission to save. */
     val savingNeedsPermission: Boolean get() = gallerySaver.needsLegacyPermission
 
-    suspend fun saveToGallery(context: Context, attachment: AttachmentDto): GallerySaver.Result {
-        val file = attachments.fileFor(attachment) ?: return GallerySaver.Result.FAILED
-        return gallerySaver.save(
+    /**
+     * Download if needed, then copy into the phone's gallery as
+     * [displayName] ([AttachmentSaving.fileName]). The outcome is for the
+     * screen to say — a thread has no strip, and a save that says nothing
+     * looks like a tap that did nothing (#138).
+     */
+    suspend fun saveToGallery(
+        context: Context,
+        attachment: AttachmentDto,
+        displayName: String,
+    ): AttachmentSaving.Outcome {
+        val file = attachments.fileFor(attachment) ?: return AttachmentSaving.Outcome.NOT_DOWNLOADED
+        val result = gallerySaver.save(
             context = context,
             file = file,
             mime = attachment.mime,
-            displayName = attachment.name ?: attachment.fallbackFileName,
+            displayName = displayName,
             isVideo = attachment.isVideo,
         )
+        return when (result) {
+            GallerySaver.Result.SAVED -> AttachmentSaving.Outcome.SAVED_TO_GALLERY
+            GallerySaver.Result.NEEDS_PERMISSION -> AttachmentSaving.Outcome.NEEDS_PERMISSION
+            GallerySaver.Result.FAILED -> AttachmentSaving.Outcome.FAILED
+        }
+    }
+
+    /**
+     * Save to… (#138): download if needed, then copy into the document the
+     * person just made with the system's save screen — or take that empty
+     * document away again when the bytes never came.
+     */
+    suspend fun saveToDocument(attachment: AttachmentDto, destination: Uri): AttachmentSaving.Outcome {
+        val file = attachments.fileFor(attachment)
+        if (file == null) {
+            discardDocument(destination)
+            return AttachmentSaving.Outcome.NOT_DOWNLOADED
+        }
+        return if (DocumentSaver.copy(appContext.contentResolver, file, destination)) {
+            AttachmentSaving.Outcome.SAVED
+        } else {
+            AttachmentSaving.Outcome.FAILED
+        }
+    }
+
+    /** A document the save screen made that nothing will be put in. */
+    suspend fun discardDocument(destination: Uri) {
+        DocumentSaver.discard(appContext.contentResolver, destination)
     }
 }

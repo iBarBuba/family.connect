@@ -286,7 +286,7 @@ public sealed partial class ChatsView
     {
         YieldRound();
         viewerDrawing = drawn;
-        viewing = new MediaAlbum([new AttachmentDto(0, "photo")], 0);
+        viewing = new MediaAlbum((AttachmentDto[])[new AttachmentDto(0, "photo")], 0);
         ViewerOverlay.Visibility = Visibility.Visible;
         ShowViewerItem();
         ViewerClose.Focus(FocusState.Programmatic);

@@ -4,8 +4,10 @@
 //!
 //! What the owner sees: the invite code (copy, rotate), the join requests
 //! waiting, the report inbox, the join policy, the member limit, the
-//! assistant's switches, and — where the server can fetch weather — the
-//! places whose forecast the daily greeting mentions. What everybody sees: the members, with a way to
+//! assistant's switches and instructions, and — where the server can fetch
+//! weather — the places whose forecast the daily greeting mentions. What
+//! everybody sees: the family's facts for its assistant (views/facts.rs),
+//! the owner's instructions read-only, and the members, with a way to
 //! message, report or block each — and, for the owner, a birthday, a
 //! password reset and a removal on each, the removal asked about first.
 //!
@@ -46,6 +48,7 @@ use crate::time;
 use crate::views::avatar::Avatar;
 use crate::views::birthday::BirthdayDialog;
 use crate::views::dialog::{generic_failure, Confirm, Modal};
+use crate::views::facts::{ConsentAsk, FactsDialog, FactsSection, InstructionsField};
 use crate::views::password::ResetPasswordDialog;
 use crate::views::report::{ReportDialog, ReportTarget, REASONS};
 use crate::views::stickers::PackSection;
@@ -83,6 +86,15 @@ pub struct FamilyProps {
     /// For the owner: this family's invitations still pending.
     #[prop_or_default]
     pub sent_invitations: Vec<Invitation>,
+    /// userId → name, as old messages are drawn — somebody who has left
+    /// still named — for who added each of the family's facts.
+    #[prop_or_default]
+    pub names: HashMap<i64, String>,
+    /// Whether this member agreed that their words may go to the model,
+    /// which adding a fact needs (docs/protocol.md, "Consenting to the
+    /// assistant").
+    #[prop_or_default]
+    pub agreed_to_assistant: bool,
     pub on_action: Callback<Action>,
     pub on_close: Callback<()>,
 }
@@ -99,6 +111,8 @@ enum Tool {
     Report(i64),
     Rotate,
     Invite,
+    /// The family's facts, in their own dialog.
+    Facts,
 }
 
 #[function_component(FamilyPane)]
@@ -490,6 +504,23 @@ pub fn family_pane(props: &FamilyProps) -> Html {
                 on_close={close_tool.clone()}
             />
         },
+        Tool::Facts => html! {
+            <FactsDialog
+                my_user_id={me}
+                {owner}
+                facts_on={family.ai_facts}
+                may_add={fc_text::facts::may_add(
+                    props.assistant.as_ref().is_some_and(|assistant| assistant.facts),
+                    owner,
+                    &family.ai_facts_editors,
+                )}
+                names={props.names.clone()}
+                agreed_to_assistant={props.agreed_to_assistant}
+                consent={ConsentAsk::of(props.assistant.as_ref(), Some(family))}
+                on_action={props.on_action.clone()}
+                on_close={close_tool.clone()}
+            />
+        },
         Tool::Report(id) => {
             let id = *id;
             let submit = {
@@ -529,6 +560,19 @@ pub fn family_pane(props: &FamilyProps) -> Html {
                     <p class="error" role="alert">{ message }</p>
                 }
                 { owner_sections.unwrap_or_default() }
+                // What the owner wrote for the assistant, for everybody
+                // else to read; the owner edits it in the settings above.
+                if !owner && props.assistant.as_ref().is_some_and(|assistant| assistant.instructions) {
+                    { crate::views::facts::member_instructions(&family.ai_instructions) }
+                }
+                // Everyone's: every member reads the facts, and whoever
+                // added one may take it out.
+                if props.assistant.as_ref().is_some_and(|assistant| assistant.facts) {
+                    <FactsSection on_open={{
+                        let tool = tool.clone();
+                        Callback::from(move |_: ()| tool.set(Tool::Facts))
+                    }} />
+                }
                 <section class="group" aria-labelledby="family-members">
                     <h3 id="family-members">{ t("Members") }</h3>
                     <ul class="members">{ for member_rows }</ul>
@@ -1146,6 +1190,15 @@ pub fn overlay(family: &Family, patch: Option<&FamilyPatch>) -> Family {
     if let Some(on) = patch.ai_lookups {
         shown.ai_lookups = on;
     }
+    if let Some(text) = &patch.ai_instructions {
+        shown.ai_instructions = text.clone();
+    }
+    if let Some(on) = patch.ai_facts {
+        shown.ai_facts = on;
+    }
+    if let Some(editors) = &patch.ai_facts_editors {
+        shown.ai_facts_editors = editors.clone();
+    }
     shown
 }
 
@@ -1208,6 +1261,16 @@ fn assistant_settings(props: &AssistantProps) -> Html {
             });
         })
     };
+    let editors = {
+        let send = send.clone();
+        Callback::from(move |event: Event| {
+            let select: HtmlSelectElement = event.target_unchecked_into();
+            send(FamilyPatch {
+                ai_facts_editors: Some(select.value()),
+                ..FamilyPatch::default()
+            });
+        })
+    };
     let switch = |make: fn(bool) -> FamilyPatch| {
         let send = send.clone();
         Callback::from(move |event: Event| {
@@ -1263,6 +1326,37 @@ fn assistant_settings(props: &AssistantProps) -> Html {
                 </label>
                 <p class="footnote">{ t1("With this on, mentioning %@ in the family chat or a group sends the last month of that chat to the assistant, so it can answer questions about what was said earlier. With it off, only the message that mentions it is sent.", &token) }</p>
             </section>
+            // The family's own assistant (docs/protocol.md), each where the
+            // server offers it: what it should be here, and the facts it is
+            // sent with each question.
+            if props.assistant.instructions {
+                <InstructionsField
+                    stored={props.family.ai_instructions.clone()}
+                    on_action={props.on_action.clone()}
+                />
+            }
+            if props.assistant.facts {
+                <section class="group" aria-labelledby="assistant-facts">
+                    <h3 id="assistant-facts">{ t("Facts for the assistant") }</h3>
+                    <label class="setting-row toggle">
+                        <span>{ t("Use the family's facts") }</span>
+                        <input type="checkbox" role="switch" class="facts-switch" checked={family.ai_facts}
+                            onchange={switch(|on| FamilyPatch { ai_facts: Some(on), ..FamilyPatch::default() })} />
+                    </label>
+                    <label class="setting-row">
+                        <span>{ t("Who can add facts") }</span>
+                        <select class="facts-editors" onchange={editors}>
+                            <option value={fc_text::facts::OWNER_ONLY}
+                                selected={family.ai_facts_editors != fc_text::facts::EVERY_MEMBER}>{ t("Only me") }</option>
+                            <option value={fc_text::facts::EVERY_MEMBER}
+                                selected={family.ai_facts_editors == fc_text::facts::EVERY_MEMBER}>{ t("Every member") }</option>
+                        </select>
+                    </label>
+                    <p class="footnote">
+                        { t("With this on, each fact is sent, when it is saved, to the service your server uses to find the facts that match a question, and the few facts closest to each question then go to the assistant with it. With it off, the facts are kept and none of them is sent. It is off unless you turn it on. Whoever added a fact can always remove it, and you can remove any.") }
+                    </p>
+                </section>
+            }
             <section class="group" aria-labelledby="assistant-pictures">
                 <h3 id="assistant-pictures">{ t("Pictures") }</h3>
                 if vision {
@@ -1970,6 +2064,8 @@ mod tests {
             transcribe_max_bytes: transcribe.then_some(26_214_400),
             lookups: Vec::new(),
             greeting_weather: false,
+            instructions: false,
+            facts: false,
         };
         let props = AssistantProps {
             family: Family::default(),
@@ -2086,6 +2182,8 @@ mod tests {
             transcribe_max_bytes: None,
             lookups: lookups.iter().map(|name| name.to_string()).collect(),
             greeting_weather: false,
+            instructions: false,
+            facts: false,
         };
         let draw = |assistant: Assistant| {
             let root = document.create_element("div").unwrap();
@@ -2138,6 +2236,147 @@ mod tests {
                 .contains("Can look things up"));
             root.remove();
         }
+    }
+
+    /// THE FAMILY'S OWN ASSISTANT in the owner's settings (#171): drawn
+    /// only where the server offers each part (`assistant.instructions`,
+    /// `assistant.facts`); the switch off unless turned on, "Who can add
+    /// facts" on the owner alone by default; each write exactly its own key —
+    /// and the instructions sent as the server would keep them, when the
+    /// field is left.
+    #[wasm_bindgen_test]
+    async fn the_owners_instructions_and_facts_controls_write_their_own_keys() {
+        let document = web_sys::window().unwrap().document().unwrap();
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let into = sent.clone();
+        let on_action = Callback::from(move |action: Action| {
+            if let Action::ChangeFamily { patch, done } = action {
+                into.borrow_mut().push(patch);
+                done.emit(None);
+            }
+        });
+        let assistant = |offered: bool| Assistant {
+            user_id: 2,
+            display_name: "Assistant".into(),
+            mention: Some("@ai".into()),
+            draw: None,
+            vision: false,
+            images: false,
+            processor: Some("Microsoft — Azure OpenAI".into()),
+            transcribe: false,
+            transcribe_max_bytes: None,
+            lookups: Vec::new(),
+            greeting_weather: false,
+            instructions: offered,
+            facts: offered,
+        };
+        let draw = |assistant: Assistant| {
+            let root = document.create_element("div").unwrap();
+            document.body().unwrap().append_child(&root).unwrap();
+            let props = AssistantProps {
+                family: Family {
+                    ai_facts_editors: "owner".into(),
+                    ..Family::default()
+                },
+                assistant,
+                greetings: false,
+                on_action: on_action.clone(),
+            };
+            yew::Renderer::<AssistantSettings>::with_root_and_props(root.clone(), props).render();
+            root
+        };
+
+        let root = draw(assistant(true));
+        gloo_timers::future::TimeoutFuture::new(30).await;
+        let text = root.text_content().unwrap_or_default();
+        assert!(text.contains("Instructions for the assistant"));
+        assert!(text.contains("Facts for the assistant"));
+        let switch: web_sys::HtmlInputElement = root
+            .query_selector(".facts-switch")
+            .unwrap()
+            .expect("the switch")
+            .dyn_into()
+            .unwrap();
+        assert!(!switch.checked(), "off unless the owner turns it on");
+        let editors: HtmlSelectElement = root
+            .query_selector(".facts-editors")
+            .unwrap()
+            .expect("who can add")
+            .dyn_into()
+            .unwrap();
+        assert_eq!(editors.value(), "owner");
+
+        switch.click();
+        gloo_timers::future::TimeoutFuture::new(30).await;
+        editors.set_value("members");
+        let init = web_sys::EventInit::new();
+        init.set_bubbles(true);
+        editors
+            .dispatch_event(&web_sys::Event::new_with_event_init_dict("change", &init).unwrap())
+            .unwrap();
+        gloo_timers::future::TimeoutFuture::new(30).await;
+        let field: web_sys::HtmlTextAreaElement = root
+            .query_selector(".instructions-text")
+            .unwrap()
+            .expect("the instructions field")
+            .dyn_into()
+            .unwrap();
+        field.set_value("  Answer briefly, in Serbian.\r\n");
+        for event in ["input", "change"] {
+            field
+                .dispatch_event(&web_sys::Event::new_with_event_init_dict(event, &init).unwrap())
+                .unwrap();
+            gloo_timers::future::TimeoutFuture::new(30).await;
+        }
+        assert_eq!(
+            *sent.borrow(),
+            vec![
+                FamilyPatch {
+                    ai_facts: Some(true),
+                    ..FamilyPatch::default()
+                },
+                FamilyPatch {
+                    ai_facts_editors: Some("members".into()),
+                    ..FamilyPatch::default()
+                },
+                FamilyPatch {
+                    ai_instructions: Some("Answer briefly, in Serbian.".into()),
+                    ..FamilyPatch::default()
+                },
+            ]
+        );
+        root.remove();
+
+        // A server that offers neither draws neither.
+        let root = draw(assistant(false));
+        gloo_timers::future::TimeoutFuture::new(30).await;
+        assert!(root.query_selector(".facts-switch").unwrap().is_none());
+        assert!(root.query_selector(".instructions-text").unwrap().is_none());
+        root.remove();
+    }
+
+    /// A change on its way draws the instructions and both facts controls
+    /// as it will leave them, and touches nothing else.
+    #[wasm_bindgen_test]
+    fn the_overlay_carries_the_assistants_own_keys() {
+        let family = Family {
+            ai_instructions: "Old.".into(),
+            ai_facts_editors: "owner".into(),
+            ..Family::default()
+        };
+        let shown = overlay(
+            &family,
+            Some(&FamilyPatch {
+                ai_instructions: Some("New.".into()),
+                ai_facts: Some(true),
+                ai_facts_editors: Some("members".into()),
+                ..FamilyPatch::default()
+            }),
+        );
+        assert_eq!(shown.ai_instructions, "New.");
+        assert!(shown.ai_facts);
+        assert_eq!(shown.ai_facts_editors, "members");
+        assert_eq!(overlay(&family, Some(&FamilyPatch::default())), family);
     }
 
     /// Every place-field test's server: it keeps a list as the real one
@@ -2274,6 +2513,8 @@ mod tests {
             transcribe_max_bytes: None,
             lookups: Vec::new(),
             greeting_weather,
+            instructions: false,
+            facts: false,
         };
         let draw = |greetings: bool, greeting_weather: bool| {
             let root = document.create_element("div").unwrap();

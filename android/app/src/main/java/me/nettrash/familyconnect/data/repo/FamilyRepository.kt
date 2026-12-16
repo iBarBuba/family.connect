@@ -44,6 +44,8 @@ import me.nettrash.familyconnect.data.db.MemberEntity
 import me.nettrash.familyconnect.data.net.ApiResult
 import me.nettrash.familyconnect.data.net.AuthApi
 import me.nettrash.familyconnect.data.net.FamilyApi
+import me.nettrash.familyconnect.data.net.dto.AssistantFactResponse
+import me.nettrash.familyconnect.data.net.dto.AssistantFactsResponse
 import me.nettrash.familyconnect.data.net.dto.AssistantReportResponse
 import me.nettrash.familyconnect.data.net.dto.BirthdayDto
 import me.nettrash.familyconnect.data.net.dto.FamilyMineResponse
@@ -676,6 +678,11 @@ class FamilyRepository @Inject constructor(
                 // owner's switch to name (docs/protocol.md, "Looking
                 // things up"). Absent when the server has no source.
                 lookups = result.value.assistant?.lookups,
+                // Whether this server keeps facts for the family's
+                // assistant (docs/protocol.md, "The family's own
+                // assistant"): the facts screen, the owner's switch and
+                // "Add to family facts" exist only with it.
+                facts = result.value.assistant?.facts == true,
             )
             // …and what this FAMILY allows is mirrored above, through the
             // family's entry: those switches are the current family's.
@@ -830,6 +837,50 @@ class FamilyRepository @Inject constructor(
 
     suspend fun setAiLookups(enabled: Boolean): ApiResult<FamilyResponse> =
         familyApi.setAiLookups(currentPath(), enabled).resyncIfGone().alsoMirror()
+
+    // -- The family's own assistant (docs/protocol.md, "The family's own assistant") --
+
+    /**
+     * Owner-only: the instructions, sent whole — `""` clears them. Nothing
+     * reads them from settings: the owner's screen shows the answer, and
+     * every other member reads them from the next `GET /families/mine`.
+     */
+    suspend fun setAiInstructions(text: String): ApiResult<FamilyResponse> =
+        familyApi.setAiInstructions(currentPath(), text).resyncIfGone().alsoMirror()
+
+    /**
+     * Owner-only: "Use the family's facts". Mirrored like the other
+     * switches, so the owner's own facts screen agrees at once.
+     */
+    suspend fun setAiFacts(enabled: Boolean): ApiResult<FamilyResponse> =
+        familyApi.setAiFacts(currentPath(), enabled).resyncIfGone().alsoMirror()
+
+    /**
+     * Owner-only: who may add a fact. Mirrored, so a message's menu stops —
+     * or starts — offering "Add to family facts" on this device at once.
+     */
+    suspend fun setAiFactsEditors(editors: String): ApiResult<FamilyResponse> =
+        familyApi.setAiFactsEditors(currentPath(), editors).resyncIfGone().alsoMirror()
+
+    /**
+     * The CURRENT family's facts, oldest first — every member's to read.
+     * Never stored: facts take no frame and no sequence, so a screen reads
+     * them again every time it opens and after every change.
+     */
+    suspend fun assistantFacts(): ApiResult<AssistantFactsResponse> =
+        familyApi.assistantFacts(currentPath()).resyncIfGone()
+
+    /** Add one, its text already as the server will keep it ([me.nettrash.familyconnect.util.FamilyFacts.normalize]). */
+    suspend fun addAssistantFact(text: String): ApiResult<AssistantFactResponse> =
+        familyApi.addAssistantFact(currentPath(), text).resyncIfGone()
+
+    /** Remove one: whoever added it, or the owner. */
+    suspend fun removeAssistantFact(factId: Long): ApiResult<Unit> =
+        familyApi.removeAssistantFact(currentPath(), factId).resyncIfGone()
+
+    /** Owner-only: every fact at once. */
+    suspend fun removeAllAssistantFacts(): ApiResult<Unit> =
+        familyApi.removeAllAssistantFacts(currentPath()).resyncIfGone()
 
     /**
      * My own birthday, mirrored onto my roster row.

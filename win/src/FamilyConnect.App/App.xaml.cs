@@ -62,6 +62,8 @@ public partial class App : Application
         // A resource key XAML could not find is written down rather than only failing somewhere inside WinUI.
         DebugSettings.XamlResourceReferenceFailed += (_, e) => Diagnostics.Write($"xaml resource: {e.Message}");
         services = new AppServices();
+        // What the share window and Open left behind last time (#185) — off the window's thread, and never in its way.
+        _ = Task.Run(AttachmentSaving.RemoveTemporaryCopies);
         var shown = window = new MainWindow(services);
         Startup.Step("window built");
         // A second launch was redirected here (Program.Main): bring the one window forward. Raised

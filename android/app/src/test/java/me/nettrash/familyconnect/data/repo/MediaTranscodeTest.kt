@@ -309,10 +309,10 @@ class MediaTranscodeTest {
         assertThat(factory.fitted(unstated)).isSameInstanceAs(unstated)
 
         // And it is the fitted format the real factory is handed — video untouched.
-        runCatching { factory.createForAudioEncoding(aac(96_000), null) }
+        val _ = runCatching { factory.createForAudioEncoding(aac(96_000), null) }
         assertThat(recording.audio.single().sampleRate).isEqualTo(48_000)
         val picture = video(60f)
-        runCatching { factory.createForVideoEncoding(picture, null) }
+        val _ = runCatching { factory.createForVideoEncoding(picture, null) }
         assertThat(recording.video.single()).isSameInstanceAs(picture)
     }
 
@@ -344,9 +344,9 @@ class MediaTranscodeTest {
         val hint = FrameRateHintEncoderFactory(recording, 30f)
 
         // The recorder refuses to build a codec; only what it was ASKED for matters.
-        runCatching { hint.createForVideoEncoding(video(60f), null) }
+        val _ = runCatching { hint.createForVideoEncoding(video(60f), null) }
         val audio = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setChannelCount(2).build()
-        runCatching { hint.createForAudioEncoding(audio, null) }
+        val _ = runCatching { hint.createForAudioEncoding(audio, null) }
 
         assertThat(recording.video.single().frameRate).isEqualTo(30f)
         assertThat(recording.video.single().width).isEqualTo(1280)

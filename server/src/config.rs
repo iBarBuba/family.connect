@@ -189,6 +189,11 @@ pub struct SubscriptionsConfig {
     #[serde(default = "default_paid_transcript_minutes")]
     pub transcript_minutes_per_month: i64,
 
+    /// Facts a paid family's assistant may keep (protocol.md, "The family's
+    /// own assistant"). Not monthly: a count, like the disk. 0 turns it off.
+    #[serde(default = "default_paid_facts")]
+    pub max_facts: i64,
+
     /// The root the App Store chain must end in: always Apple Root CA – G3,
     /// except in tests, which sign with a chain of their own. NOT a config
     /// key — `serde(skip)` keeps a TOML from ever setting it.
@@ -235,6 +240,9 @@ impl SubscriptionsConfig {
     pub fn transcript_ms_limit(&self) -> Option<i64> {
         Self::limit(self.transcript_minutes_per_month).map(|minutes| minutes * 60_000)
     }
+    pub fn fact_limit(&self) -> Option<i64> {
+        Self::limit(self.max_facts)
+    }
 }
 
 impl Default for SubscriptionsConfig {
@@ -250,6 +258,7 @@ impl Default for SubscriptionsConfig {
             ai_tokens_per_month: default_paid_ai_tokens(),
             images_per_month: default_paid_images(),
             transcript_minutes_per_month: default_paid_transcript_minutes(),
+            max_facts: default_paid_facts(),
             trust_root_for_tests: None,
         }
     }
@@ -284,6 +293,10 @@ fn default_paid_images() -> i64 {
 }
 fn default_paid_transcript_minutes() -> i64 {
     120
+}
+
+fn default_paid_facts() -> i64 {
+    200
 }
 
 /// The App Store environments a server may believe. "Xcode" is not one: a
@@ -536,17 +549,28 @@ pub struct AiConfig {
     #[serde(default = "default_ai_max_tokens")]
     pub max_tokens: u32,
 
-    /// How long ONE call to the provider may take, start to last byte, in
-    /// seconds — a text answer streaming, a picture being drawn, a picture
-    /// being fetched. 180 by default, which is what it was when it was a
-    /// constant: a large model streaming a long answer is slow by nature,
-    /// and cutting it off mid-sentence is worse than waiting. An operator
-    /// whose image deployment is slower than that raises it here; one who
-    /// would rather a stuck call gave up sooner lowers it. At least 10 —
-    /// below that every answer fails and the setting is a way to switch the
-    /// assistant off that does not say so.
+    /// How long the provider may keep ONE call waiting with nothing to
+    /// show, in seconds: before the first byte of its answer, or between
+    /// two pieces of a streamed one (#164). A text answer that keeps
+    /// arriving is never cut by it — it was, when this was the whole call's
+    /// deadline, and a slow model's answer failed while it was still being
+    /// written. A call that answers in one piece (a picture being drawn, a
+    /// transcript, embeddings) sends nothing until it is done, so for it
+    /// this is the whole wait, as it always was. 180 by default. An
+    /// operator whose image deployment is slower than that raises it here;
+    /// one who would rather a stuck call gave up sooner lowers it. At least
+    /// 10 — below that every answer fails and the setting is a way to
+    /// switch the assistant off that does not say so.
     #[serde(default = "default_ai_timeout_secs")]
     pub timeout_secs: u64,
+
+    /// The longest ONE call to the provider may run, start to last byte, in
+    /// seconds, however steadily its answer arrives (#164): the bound
+    /// `timeout_secs` no longer is, so a model that never stops writing
+    /// still ends. 600 by default; never below `timeout_secs`, which would
+    /// make the silence limit a dead letter.
+    #[serde(default = "default_ai_max_call_secs")]
+    pub max_call_secs: u64,
 
     /// How many earlier messages of that member's OWN assistant chat go
     /// with a question. Nothing else is ever included — not the family
@@ -583,6 +607,14 @@ pub struct AiConfig {
     /// means none: no tool is declared and every request is what it was.
     #[serde(default)]
     pub lookups: AiLookupsConfig,
+
+    /// `[ai.embeddings]` — the deployment that turns a family's facts, and
+    /// the question asked, into vectors to compare (protocol.md, "The
+    /// family's own assistant"). Absent means the family's facts cannot be
+    /// offered: a family keeps its own instructions, and clients are told
+    /// not to show the facts (`assistant.facts`).
+    #[serde(default)]
+    pub embeddings: AiEmbeddingsConfig,
 }
 
 /// How the key is presented to the provider.
@@ -652,6 +684,31 @@ pub struct AiDeployment {
     /// Overrides `[ai] api_version`.
     #[serde(default)]
     pub api_version: String,
+}
+
+/// `[ai.embeddings]`: a deployment, plus the one thing an embeddings model
+/// may want that a chat model does not, words in front of the QUESTION.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AiEmbeddingsConfig {
+    #[serde(flatten)]
+    pub deployment: AiDeployment,
+    /// Put in front of every question, exactly as written, before it is
+    /// embedded, and never in front of a fact. Some embedding models are
+    /// trained with an instruction on the question's side only and find
+    /// the right facts more often with it: Qwen3-Embedding wants
+    /// `"Instruct: <the task in one sentence>\nQuery:"`. Empty, the
+    /// default, sends the question alone, which is what OpenAI's
+    /// text-embedding-3 models expect. Changing it re-embeds nothing,
+    /// because no fact's vector was made with it.
+    #[serde(default)]
+    pub query_prefix: String,
+}
+
+impl AiEmbeddingsConfig {
+    /// What is sent to be embedded for `question`.
+    pub fn query_text(&self, question: &str) -> String {
+        format!("{}{question}", self.query_prefix)
+    }
 }
 
 /// `[ai.images]` — a deployment plus the knobs an images endpoint has that a
@@ -1277,12 +1334,14 @@ impl Default for AiConfig {
             system_prompt: default_ai_system_prompt(),
             max_tokens: default_ai_max_tokens(),
             timeout_secs: default_ai_timeout_secs(),
+            max_call_secs: default_ai_max_call_secs(),
             history_messages: default_ai_history_messages(),
             title: default_ai_title(),
             vision: AiDeployment::default(),
             images: AiImagesConfig::default(),
             transcribe: AiTranscribeConfig::default(),
             lookups: AiLookupsConfig::default(),
+            embeddings: AiEmbeddingsConfig::default(),
         }
     }
 }
@@ -1340,6 +1399,10 @@ fn default_ai_max_tokens() -> u32 {
 
 fn default_ai_timeout_secs() -> u64 {
     180
+}
+
+fn default_ai_max_call_secs() -> u64 {
+    600
 }
 
 fn default_ai_history_messages() -> i64 {
@@ -1602,6 +1665,39 @@ impl AiConfig {
     /// `assistant.lookups` and behind every lookup tool ever declared.
     pub fn lookups_usable(&self) -> bool {
         self.is_usable() && self.lookups.is_configured()
+    }
+
+    /// The deployment that EMBEDS, or `None` when the operator named none.
+    ///
+    /// Unlike `[ai.vision]`, a missing `deployment` does NOT fall back to
+    /// the text deployment's: a chat model answers an embeddings request
+    /// with an error, so an `[ai.embeddings]` with only an `endpoint` is one
+    /// whose endpoint is the whole URL, and one with neither is off.
+    pub fn embeddings_route(&self) -> Option<ModelRoute> {
+        let embeddings = &self.embeddings.deployment;
+        if !self.is_usable() || !embeddings.is_configured() {
+            return None;
+        }
+        Some(ModelRoute {
+            url: azure_url(
+                embeddings.endpoint_or(&self.endpoint),
+                embeddings.deployment.trim(),
+                embeddings.api_version_or(&self.api_version),
+                "embeddings",
+            ),
+            api_key: embeddings.api_key_or(&self.api_key).trim().to_string(),
+            auth: embeddings.auth_or(self.auth),
+            model: embeddings.request_model_or("").to_string(),
+            // Meaningless to an embeddings endpoint, carried for the reason
+            // the images route carries it: one route type.
+            max_tokens: self.max_tokens,
+        })
+    }
+
+    /// Whether this server can offer a family's facts at all —
+    /// `assistant.facts`, and the gate on adding one.
+    pub fn facts_usable(&self) -> bool {
+        self.embeddings_route().is_some()
     }
 }
 
@@ -1902,6 +1998,17 @@ pub struct LimitsConfig {
     /// pack is frozen until they remove some.
     #[serde(default = "default_max_pack_items")]
     pub max_pack_items: i64,
+
+    /// Most facts one family's assistant may keep, whatever its plan
+    /// (protocol.md, "The family's own assistant"). Not a plan limit — a
+    /// paid family has a lower one of its own — but the bound on what one
+    /// question costs: every fact of the family is opened and compared on
+    /// every question that uses them.
+    ///
+    /// Lowering it removes nothing: a family already over it cannot add
+    /// until it removes some.
+    #[serde(default = "default_max_assistant_facts")]
+    pub max_assistant_facts: i64,
 
     /// Largest single sticker, in bytes — a pack item's picture, and the
     /// one attachment of a sticker message. 512 KiB by default: room for a
@@ -2206,6 +2313,7 @@ impl Default for LimitsConfig {
             max_board_notes: default_max_board_notes(),
             max_task_items: default_max_task_items(),
             max_pack_items: default_max_pack_items(),
+            max_assistant_facts: default_max_assistant_facts(),
             max_pack_item_bytes: default_max_pack_item_bytes(),
             max_round_video_bytes: None,
             max_family_members: default_max_family_members(),
@@ -2251,7 +2359,7 @@ impl Default for PushConfig {
 }
 
 /// The keys `[ai]` itself takes — the fields of [`AiConfig`], by their
-/// TOML names, plus the four sub-tables. Held beside the struct rather than
+/// TOML names, plus the five sub-tables. Held beside the struct rather than
 /// derived from it because serde offers no way to list a struct's fields,
 /// and `deny_unknown_fields` cannot be used on [`AiImagesConfig`] (serde
 /// refuses it beside `flatten`). The tests hold each list to its struct:
@@ -2269,16 +2377,19 @@ const AI_KEYS: &[&str] = &[
     "system_prompt",
     "max_tokens",
     "timeout_secs",
+    "max_call_secs",
     "history_messages",
     "title",
     "vision",
     "images",
     "transcribe",
     "lookups",
+    "embeddings",
 ];
 
-/// The fields of [`AiDeployment`] — what `[ai.vision]` takes, and what
-/// `[ai.images]` takes in addition to [`AI_IMAGES_OWN_KEYS`].
+/// The fields of [`AiDeployment`]: what `[ai.vision]` takes, and what
+/// `[ai.images]`, `[ai.transcribe]` and `[ai.embeddings]` take besides their
+/// own keys.
 const AI_DEPLOYMENT_KEYS: &[&str] = &[
     "endpoint",
     "deployment",
@@ -2300,6 +2411,9 @@ const AI_IMAGES_OWN_KEYS: &[&str] = &[
 
 /// The fields [`AiTranscribeConfig`] adds beside its flattened deployment.
 const AI_TRANSCRIBE_OWN_KEYS: &[&str] = &["max_bytes", "api", "style", "language_hint"];
+
+/// The field [`AiEmbeddingsConfig`] adds beside its flattened deployment.
+const AI_EMBEDDINGS_OWN_KEYS: &[&str] = &["query_prefix"];
 
 /// The fields of [`AiLookupsConfig`] — what `[ai.lookups]` takes. Not a
 /// deployment, so none of [`AI_DEPLOYMENT_KEYS`].
@@ -2347,7 +2461,12 @@ fn reject_unknown_ai_keys(raw: &str) -> Result<()> {
         .chain(AI_TRANSCRIBE_OWN_KEYS)
         .copied()
         .collect();
-    let tables: [(&str, Option<&toml::Table>, &[&str]); 5] = [
+    let embeddings_keys: Vec<&str> = AI_DEPLOYMENT_KEYS
+        .iter()
+        .chain(AI_EMBEDDINGS_OWN_KEYS)
+        .copied()
+        .collect();
+    let tables: [(&str, Option<&toml::Table>, &[&str]); 6] = [
         ("[ai]", Some(ai), AI_KEYS),
         (
             "[ai.vision]",
@@ -2368,6 +2487,11 @@ fn reject_unknown_ai_keys(raw: &str) -> Result<()> {
             "[ai.lookups]",
             ai.get("lookups").and_then(toml::Value::as_table),
             AI_LOOKUPS_KEYS,
+        ),
+        (
+            "[ai.embeddings]",
+            ai.get("embeddings").and_then(toml::Value::as_table),
+            &embeddings_keys,
         ),
     ];
     for (name, table, known) in &tables {
@@ -2572,6 +2696,11 @@ impl Config {
         if self.limits.max_pack_items < 1 {
             anyhow::bail!("limits.max_pack_items must be at least 1");
         }
+        // The same reasoning as the pack's: 0 is not "facts off" — that is
+        // `[ai.embeddings]` left out — but a list that refuses its first fact.
+        if self.limits.max_assistant_facts < 1 {
+            anyhow::bail!("limits.max_assistant_facts must be at least 1");
+        }
         // A sticker goes up through `POST /attachments` like any photo, so
         // a per-item ceiling above the attachment ceiling could never be
         // reached — and an operator who wrote one believes something about
@@ -2667,6 +2796,14 @@ impl Config {
             anyhow::bail!(
                 "ai.timeout_secs must be at least 10 — below that every answer fails, \
                  and `[ai] enabled = false` is the honest way to switch the assistant off"
+            );
+        }
+        if self.ai.max_call_secs < self.ai.timeout_secs {
+            anyhow::bail!(
+                "ai.max_call_secs ({}) must be at least ai.timeout_secs ({}): one call's \
+                 ceiling cannot be shorter than the silence it is allowed",
+                self.ai.max_call_secs,
+                self.ai.timeout_secs
             );
         }
         // Refused rather than clamped, either way. Zero would make every
@@ -2794,6 +2931,10 @@ fn default_max_task_items() -> i64 {
 /// protocol.md's Limits table: 200 stickers in one family's pack.
 fn default_max_pack_items() -> i64 {
     200
+}
+
+fn default_max_assistant_facts() -> i64 {
+    1000
 }
 
 /// protocol.md's Limits table: 512 KiB for one sticker.
@@ -3133,6 +3274,43 @@ mod tests {
             "{}",
             transcribe.url
         );
+
+        // And the fifth (protocol.md, "The family's own assistant"): its
+        // own deployment, the rest from [ai].
+        assert!(
+            out.contains("\n[ai.embeddings]\n"),
+            "the example documents [ai.embeddings]: {out}"
+        );
+        assert!(cfg.ai.facts_usable(), "a named deployment is on");
+        let embeddings = cfg.ai.embeddings_route().expect("embeddings route");
+        assert!(
+            embeddings
+                .url
+                .contains("/openai/deployments/YOUR-EMBEDDINGS-DEPLOYMENT/embeddings?"),
+            "{}",
+            embeddings.url
+        );
+        // Its `query_prefix` is documented one level deeper, so the block
+        // uncommented, which names text-embedding-3, has none. The line as
+        // documented still parses, `\n` and all.
+        assert!(cfg.ai.embeddings.query_prefix.is_empty());
+        let documented = example
+            .lines()
+            .find_map(|line| line.strip_prefix("# # query_prefix = "))
+            .expect("the example documents query_prefix");
+        let prefixed = Config::from_toml_str(&format!(
+            "[ai.embeddings]\ndeployment = \"e\"\nquery_prefix = {documented}\n"
+        ))
+        .expect("the documented query_prefix parses");
+        assert!(
+            prefixed
+                .ai
+                .embeddings
+                .query_text("q")
+                .ends_with("\nQuery:q"),
+            "{:?}",
+            prefixed.ai.embeddings.query_prefix
+        );
     }
 
     /// THE SILENT OPT-OUT. `contextual = false` under `[ai.vision]` used to
@@ -3197,12 +3375,14 @@ deployment = "draws"
         let mut raw = String::from("[ai]\n");
         for key in AI_KEYS {
             let value = match *key {
-                "vision" | "images" | "transcribe" | "lookups" => continue,
+                "vision" | "images" | "transcribe" | "lookups" | "embeddings" => continue,
                 "enabled" => "true".to_string(),
                 "auth" => "\"bearer\"".to_string(),
                 "max_tokens" | "history_messages" => "7".to_string(),
                 // Its own floor is 10 (`validate`), so the sweep's 7 would be refused.
                 "timeout_secs" => "60".to_string(),
+                // Never below `timeout_secs` (`validate`).
+                "max_call_secs" => "600".to_string(),
                 _ => format!("\"{key}\""),
             };
             raw.push_str(&format!("{key} = {value}\n"));
@@ -3255,7 +3435,19 @@ deployment = "draws"
             };
             raw.push_str(&format!("{key} = {value}\n"));
         }
+        raw.push_str("\n[ai.embeddings]\n");
+        for key in AI_DEPLOYMENT_KEYS.iter().chain(AI_EMBEDDINGS_OWN_KEYS) {
+            let value = if *key == "auth" {
+                "\"bearer\"".to_string()
+            } else {
+                format!("\"{key}\"")
+            };
+            raw.push_str(&format!("{key} = {value}\n"));
+        }
         let cfg = Config::from_toml_str(&raw).unwrap_or_else(|err| panic!("{err:#}\n{raw}"));
+        assert_eq!(cfg.ai.embeddings.deployment.api_version, "api_version");
+        assert_eq!(cfg.ai.embeddings.deployment.auth, Some(AuthScheme::Bearer));
+        assert_eq!(cfg.ai.embeddings.query_prefix, "query_prefix");
         assert_eq!(cfg.ai.lookups.search, Some(SearchProvider::Brave));
         assert_eq!(cfg.ai.lookups.search_key, "search_key");
         assert_eq!(cfg.ai.lookups.weather_key, "weather_key");
@@ -3275,6 +3467,65 @@ deployment = "draws"
         assert_eq!(cfg.ai.images.width, 1024);
         assert!(!cfg.ai.images.contextual);
         assert_eq!(cfg.ai.images.deployment.auth, Some(AuthScheme::Bearer));
+    }
+
+    /// `[ai.embeddings]` is off until it names a deployment (or an endpoint
+    /// of its own), and never borrows the TEXT deployment's name: a chat
+    /// model answers an embeddings request with an error, so inheriting it
+    /// would turn "not configured" into "fails on every question".
+    #[test]
+    fn the_embeddings_deployment_is_its_own_and_inherits_only_the_resource() {
+        let mut cfg = Config::default();
+        cfg.ai.enabled = true;
+        cfg.ai.endpoint = "https://res.openai.azure.com".to_string();
+        cfg.ai.deployment = "chat".to_string();
+        cfg.ai.api_key = "k".to_string();
+        cfg.ai.processor = "Microsoft — Azure OpenAI".to_string();
+        assert!(cfg.ai.embeddings_route().is_none());
+        assert!(!cfg.ai.facts_usable());
+
+        cfg.ai.embeddings.deployment.deployment = "embed".to_string();
+        let route = cfg.ai.embeddings_route().expect("named, so on");
+        assert_eq!(
+            route.url,
+            "https://res.openai.azure.com/openai/deployments/embed/embeddings?api-version=2024-10-21"
+        );
+        assert_eq!(route.api_key, "k", "the key comes from [ai]");
+        assert_eq!(route.model, "embed");
+
+        // Without a usable [ai] there is nothing to embed for.
+        cfg.ai.processor.clear();
+        assert!(cfg.ai.embeddings_route().is_none());
+    }
+
+    /// `query_prefix` goes in front of the question exactly as written, a
+    /// TOML `\n` included, and an unset one sends the question alone. It is
+    /// `[ai.embeddings]`'s own key, so under another table it fails the
+    /// load and names where it belongs.
+    #[test]
+    fn the_query_prefix_goes_in_front_of_the_question_as_written() {
+        let cfg = Config::default();
+        assert_eq!(
+            cfg.ai.embeddings.query_text("Who feeds Rex?"),
+            "Who feeds Rex?"
+        );
+
+        let cfg = Config::from_toml_str(
+            "[ai.embeddings]\ndeployment = \"e\"\n\
+             query_prefix = \"Instruct: Find the family facts that answer the question\\nQuery:\"\n",
+        )
+        .expect("a config with a query prefix");
+        assert_eq!(
+            cfg.ai.embeddings.query_text("Who feeds Rex?"),
+            "Instruct: Find the family facts that answer the question\nQuery:Who feeds Rex?"
+        );
+
+        let err = format!(
+            "{:#}",
+            Config::from_toml_str("[ai.vision]\nquery_prefix = \"q: \"\n").unwrap_err()
+        );
+        assert!(err.contains("`query_prefix`"), "{err}");
+        assert!(err.contains("belongs under [ai.embeddings]"), "{err}");
     }
 
     /// Everywhere ELSE an unknown key still costs nothing — the contract a
@@ -4173,6 +4424,32 @@ height = 1024
         assert_eq!(cfg.ai.timeout_secs, 300);
         let err = Config::from_toml_str("[ai]\ntimeout_secs = 5\n").unwrap_err();
         assert!(format!("{err:#}").contains("ai.timeout_secs"));
+    }
+
+    /// One call's ceiling (#164): 600 by default, settable, and never below
+    /// the silence it allows — refused, not clamped, and the message names
+    /// both keys and both values.
+    #[test]
+    fn one_calls_ceiling_is_configurable_and_never_below_the_silence_limit() {
+        assert_eq!(Config::default().ai.max_call_secs, 600);
+        let cfg = Config::from_toml_str("[ai]\nmax_call_secs = 1200\n").unwrap();
+        assert_eq!(cfg.ai.max_call_secs, 1200);
+        // Equal is allowed: a deployment that answers in one piece anyway.
+        let cfg = Config::from_toml_str("[ai]\ntimeout_secs = 300\nmax_call_secs = 300\n").unwrap();
+        assert_eq!(cfg.ai.max_call_secs, 300);
+        // A raised silence limit with the default ceiling still fits.
+        assert!(Config::from_toml_str("[ai]\ntimeout_secs = 600\n").is_ok());
+        for raw in [
+            "[ai]\nmax_call_secs = 120\n",
+            "[ai]\ntimeout_secs = 900\n",
+            "[ai]\ntimeout_secs = 300\nmax_call_secs = 299\n",
+        ] {
+            let err = format!("{:#}", Config::from_toml_str(raw).expect_err(raw));
+            assert!(
+                err.contains("ai.max_call_secs") && err.contains("ai.timeout_secs"),
+                "{raw:?}: {err}"
+            );
+        }
     }
 
     #[test]

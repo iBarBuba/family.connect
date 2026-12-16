@@ -240,7 +240,6 @@ class RoundVideoBubbleTest {
                 onClosePoll = {},
                 onCopy = {},
                 onShare = {},
-                onSave = {},
                 // Never Edit on a circle (canEditMessage says so).
                 canEdit = false,
             )

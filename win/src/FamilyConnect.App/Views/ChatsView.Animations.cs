@@ -140,7 +140,7 @@ public sealed partial class ChatsView
                 DrawAnimation(video.Id);
             }
         };
-        frame.Tapped += (_, _) => OpenViewer([video], 0);
+        frame.Tapped += (_, _) => OpenViewer((AttachmentDto[])[video], 0);
         return frame;
     }
 

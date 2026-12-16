@@ -30,7 +30,7 @@ use fc_logic::round_look::Playing;
 use gtk::gdk;
 
 use crate::attachments::pictures;
-use crate::attachments::saving::{self, Outcome};
+use crate::attachments::saving;
 use crate::seams::media::{MediaSource, Player, PlayerState};
 use crate::shell::Shell;
 use crate::windows::viewer_window::{
@@ -48,12 +48,20 @@ thread_local! {
 pub fn open_message(message: &MessageDto, index: usize) {
     let items = MediaAlbum::of_message(message);
     let round = message.round_video().is_some();
-    open(items, index, round, (message.id, index));
+    let sent_at = fc_logic::attachment_files::sent_at(message);
+    open(items, index, round, (message.id, index), sent_at);
 }
 
 /// Opens (or presents) a viewer on `items` at `index` under `key` (P1's "Open Full Screen", P3's
-/// expand on a circle with `round`).
-pub fn open(items: Vec<AttachmentDto>, index: usize, round: bool, key: ViewerKeyed) {
+/// expand on a circle with `round`). `sent_at`: when the message was sent, in milliseconds since the
+/// epoch — what a saved file is named after (#186).
+pub fn open(
+    items: Vec<AttachmentDto>,
+    index: usize,
+    round: bool,
+    key: ViewerKeyed,
+    sent_at: Option<i64>,
+) {
     if let Some(open) = find(key) {
         open.window.window.present();
         return;
@@ -61,7 +69,7 @@ pub fn open(items: Vec<AttachmentDto>, index: usize, round: bool, key: ViewerKey
     let Ok(album) = MediaAlbum::new(items, i64::try_from(index).unwrap_or(0), round) else {
         return;
     };
-    let viewer = Viewer::new(album, key);
+    let viewer = Viewer::new(album, key, sent_at);
     OPEN.with(|open| open.borrow_mut().push((key, Rc::clone(&viewer))));
     viewer.show_item();
     viewer.window.window.present();
@@ -92,10 +100,12 @@ pub struct Viewer {
     pinch_from: Cell<f64>,
     /// The scrubber is being moved by the player, not the person.
     seeking_quietly: Cell<bool>,
+    /// When the message was sent (milliseconds since the epoch): the saved file's name (#186).
+    sent_at: Option<i64>,
 }
 
 impl Viewer {
-    fn new(album: MediaAlbum, key: ViewerKeyed) -> Rc<Viewer> {
+    fn new(album: MediaAlbum, key: ViewerKeyed, sent_at: Option<i64>) -> Rc<Viewer> {
         let viewer = Rc::new(Viewer {
             window: ViewerWindow::build(),
             key,
@@ -106,6 +116,7 @@ impl Viewer {
             texture: RefCell::new(None),
             pinch_from: Cell::new(1.0),
             seeking_quietly: Cell::new(false),
+            sent_at,
         });
         viewer.connect();
         viewer
@@ -298,6 +309,8 @@ impl Viewer {
                 }
                 gdk::Key::minus | gdk::Key::KP_Subtract => self.zoom_with(MediaAlbum::zoom_out),
                 gdk::Key::_0 | gdk::Key::KP_0 => self.zoom_with(|album| album.zoomed_to(1.0)),
+                // Save…'s own key, as everywhere on the desktop (#186).
+                gdk::Key::s | gdk::Key::S => self.save(),
                 _ => return false,
             }
             return true;
@@ -637,9 +650,26 @@ impl Viewer {
         }
     }
 
-    /// Save…: the page up when the button was clicked, even if the person pages on meanwhile.
+    /// Save… and Ctrl+S: the page up when asked, even if the person pages on meanwhile, under the
+    /// shared rule's name — the album is the message's photos and videos, and counts as its menu
+    /// does (#186). "Saved" with Show in Files, or what went wrong, over the picture.
     fn save(self: &Rc<Self>) {
-        let attachment = self.album.borrow().current().clone();
+        if !self.window.save.is_sensitive() {
+            // A save is already asking where: Ctrl+S again is not a second dialog.
+            return;
+        }
+        let (attachment, name) = {
+            let album = self.album.borrow();
+            let shell = Shell::get();
+            let name = fc_logic::attachment_files::save_name(
+                album.current(),
+                album.items(),
+                self.sent_at.unwrap_or_else(saving::now),
+                shell.zone.as_ref(),
+                shell.say.as_ref(),
+            );
+            (album.current().clone(), name)
+        };
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let Some(viewer) = weak.upgrade() else {
@@ -647,11 +677,9 @@ impl Viewer {
             };
             viewer.window.save.set_sensitive(false);
             let parent: gtk::Window = viewer.window.window.clone().upcast();
-            let outcome = saving::save(Some(parent), &attachment).await;
+            let outcome = saving::save(Some(parent), &attachment, &name).await;
             viewer.window.save.set_sensitive(true);
-            if let Outcome::Failed(sentence) = outcome {
-                viewer.window.toasts.add_toast(adw::Toast::new(&sentence));
-            }
+            saving::report(viewer.window.toasts.upcast_ref(), &outcome);
         });
     }
 

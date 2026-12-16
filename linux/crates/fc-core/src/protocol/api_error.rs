@@ -251,11 +251,21 @@ pub mod error_codes {
     /// 403, added 2026-10-30. The allowance starts again on the 1st of the next month, UTC.
     pub const AI_ALLOWANCE_USED: &str = "ai_allowance_used";
 
+    /// The family's facts (docs/protocol.md, "The family's own assistant", 2026-12-11): adding
+    /// where the server keeps none (403), at its ceiling (409), or past a paid family's allowance
+    /// (403, nothing removed); and removing one somebody else already removed (404), or one the
+    /// caller neither added nor owns (403).
+    pub const FACTS_UNAVAILABLE: &str = "facts_unavailable";
+    pub const FACTS_FULL: &str = "facts_full";
+    pub const FACTS_ALLOWANCE_USED: &str = "facts_allowance_used";
+    pub const FACT_NOT_FOUND: &str = "fact_not_found";
+    pub const NOT_FACT_AUTHOR: &str = "not_fact_author";
+
     pub const TOO_MANY_REQUESTS: &str = "too_many_requests";
     pub const INTERNAL: &str = "internal";
 
     /// Every code this document names, for the test that holds the list to it.
-    pub const ALL: [&str; 85] = [
+    pub const ALL: [&str; 90] = [
         UNAUTHORIZED,
         INVALID_CREDENTIALS,
         USERNAME_TAKEN,
@@ -339,6 +349,11 @@ pub mod error_codes {
         SUBSCRIPTIONS_DISABLED,
         STORAGE_ALLOWANCE_USED,
         AI_ALLOWANCE_USED,
+        FACTS_UNAVAILABLE,
+        FACTS_FULL,
+        FACTS_ALLOWANCE_USED,
+        FACT_NOT_FOUND,
+        NOT_FACT_AUTHOR,
         TOO_MANY_REQUESTS,
         INTERNAL,
     ];

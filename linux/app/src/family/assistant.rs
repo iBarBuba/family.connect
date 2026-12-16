@@ -2,8 +2,10 @@
 //! `GreetingPlacesSection`; Windows' `DrawAssistant`): the language it answers in, how much of the
 //! chat it is shown, whether it may be shown photographs — and the two switches that ride on that —
 //! whether members may ask for the text of each other's recordings, whether it may look things up,
-//! the daily greeting, and the places whose weather the greeting mentions. Owner endpoints on the
-//! server (`PATCH /families/mine`); the dialog draws these for the owner alone.
+//! the daily greeting, the places whose weather the greeting mentions — and the family's own
+//! assistant (docs/protocol.md, "The family's own assistant"): the owner's instructions, whether
+//! the family's facts go with a question, and who may add them. Owner endpoints on the server
+//! (`PATCH /families/mine`); the dialog draws these for the owner alone.
 //!
 //! WHAT IS DRAWN IS WHAT THE SERVER WILL HOLD: while a change is on its way the switches show the
 //! family as that change will leave it (`FamilyModel::as_applied` — turning photos off turns the
@@ -15,14 +17,15 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use fc_core::protocol::{FamilyDto, FamilyPatch};
-use fc_core::text::house_rules;
 use fc_core::text::string_catalog::StringCatalog;
+use fc_core::text::{family_facts, house_rules};
 use fc_logic::app_session::SessionState;
 use fc_logic::assistant_consent;
 use fc_logic::family::FamilyModel;
 use fc_logic::{greeting_weather, lookups};
 use fc_text::account::LANGUAGES;
 use fc_text::assistant_pictures::MAX_PER_QUESTION;
+use fc_text::facts::{self as fact_rules, EVERY_MEMBER, OWNER_ONLY};
 
 use super::FamilyDialog;
 use crate::settings::ui;
@@ -285,7 +288,118 @@ pub fn groups(
     if greeting_weather::shown(state) {
         groups.push(places(family, connection, held, idle));
     }
+
+    // ---- the family's own assistant -------------------------------------------------------------
+    // Each drawn only where the server says it offers it.
+    if assistant.instructions {
+        groups.push(instructions(family, connection, &shown, idle));
+    }
+    if assistant.facts {
+        let facts = adw::PreferencesGroup::builder()
+            .title(say.get("Facts for the assistant"))
+            .build();
+        facts.add(&switch(
+            say.get("Use the family's facts"),
+            shown.ai_facts,
+            true,
+            |on| FamilyPatch {
+                ai_facts: Some(on),
+                ..FamilyPatch::default()
+            },
+        ));
+        // Who may add: anything but "members" is the owner alone (`family_facts::editors`).
+        let editors = adw::ComboRow::builder()
+            .title(say.get("Who can add facts"))
+            .model(&gtk::StringList::new(&[
+                say.get("Only me"),
+                say.get("Every member"),
+            ]))
+            .sensitive(idle)
+            .build();
+        editors.set_selected(u32::from(
+            family_facts::editors(Some(&shown)) == EVERY_MEMBER,
+        ));
+        {
+            let (weak, connection) = (Rc::downgrade(family), Rc::clone(connection));
+            editors.connect_selected_notify(move |row| {
+                let chosen = if row.selected() == 1 {
+                    EVERY_MEMBER
+                } else {
+                    OWNER_ONLY
+                };
+                if let Some(family) = weak.upgrade() {
+                    family.change_assistant(
+                        &connection,
+                        FamilyPatch {
+                            ai_facts_editors: Some(chosen.to_string()),
+                            ..FamilyPatch::default()
+                        },
+                    );
+                }
+            });
+        }
+        facts.add(&editors);
+        facts.add(&ui::footnote(say.get(
+            "With this on, each fact is sent, when it is saved, to the service your server uses to find the facts that match a question, and the few facts closest to each question then go to the assistant with it. With it off, the facts are kept and none of them is sent. It is off unless you turn it on. Whoever added a fact can always remove it, and you can remove any.",
+        )));
+        groups.push(facts);
+    }
     groups
+}
+
+/// The owner's instructions field (see [`instructions`]): made once per dialog and moved into each
+/// redraw, so what is typed, the caret and an undo outlive it.
+#[derive(Debug)]
+pub struct InstructionsField {
+    body: gtk::Box,
+    text: gtk::TextView,
+    counter: gtk::Label,
+    save: gtk::Button,
+    problem: gtk::Label,
+}
+
+/// "Instructions for the assistant": a field of at most 2 000 characters with a counter, saved when
+/// it is left or with Save — whichever comes first; the other finds nothing left to send — and sent
+/// whole, an empty field clearing them. The field shows the server's text unless the owner is
+/// writing: what they typed is never overwritten by a redraw.
+fn instructions(
+    family: &Rc<FamilyDialog>,
+    connection: &Rc<Connection>,
+    shown: &FamilyDto,
+    idle: bool,
+) -> adw::PreferencesGroup {
+    let shell = Shell::get();
+    let say: &dyn StringCatalog = shell.say.as_ref();
+    let field = family.instructions_field(connection);
+    if family.instructions_family.replace(Some(shown.id)) != Some(shown.id) {
+        // Another family shown: the last one's unsaved words and refusal are not this one's.
+        family.instructions_draft.borrow_mut().take();
+        family.instructions_refusal.borrow_mut().take();
+    }
+    let group = adw::PreferencesGroup::builder()
+        .title(say.get("Instructions for the assistant"))
+        .build();
+    group.add_css_class("fc-instructions");
+    // Out of the last redraw's group, into this one — keeping the focus where the owner was typing.
+    let focused = field.text.has_focus();
+    if let Some(parent) = field.body.parent().and_downcast::<gtk::Box>() {
+        parent.remove(&field.body);
+    }
+    // Set only when it differs, so the caret stays where it is.
+    let draft = family.instructions_draft.borrow().clone();
+    let text = draft.unwrap_or_else(|| family_facts::instructions(Some(shown)).to_string());
+    if super::facts::buffer_text(&field.text) != text {
+        field.text.buffer().set_text(&text);
+    }
+    group.add(&field.body);
+    group.add(&ui::footnote(say.get(
+        "What the assistant should be in this family — its tone, what it is for, what it should not do. They go with every question asked in this family, and everyone in the family can read them.",
+    )));
+    family.draw_instructions_state(idle);
+    if focused {
+        field.text.grab_focus();
+    }
+    group
 }
 
 /// "Weather in the greeting": up to three place names, saved on Enter, on leaving a field, on a
@@ -397,6 +511,213 @@ fn with_note(text: String, note: Option<String>) -> String {
 }
 
 impl FamilyDialog {
+    /// The instructions field, made the first time it is drawn.
+    fn instructions_field(self: &Rc<Self>, connection: &Rc<Connection>) -> Rc<InstructionsField> {
+        if let Some(field) = self.instructions.borrow().as_ref() {
+            return Rc::clone(field);
+        }
+        let shell = Shell::get();
+        let say: &dyn StringCatalog = shell.say.as_ref();
+        let text = gtk::TextView::builder()
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .top_margin(8)
+            .bottom_margin(8)
+            .left_margin(8)
+            .right_margin(8)
+            .accepts_tab(false)
+            .height_request(120)
+            .build();
+        text.update_property(&[gtk::accessible::Property::Label(
+            say.get("How the assistant should answer in this family"),
+        )]);
+        text.set_tooltip_text(Some(
+            say.get("How the assistant should answer in this family"),
+        ));
+        let frame = gtk::Frame::new(None);
+        frame.set_child(Some(&text));
+        frame.add_css_class("view");
+        let counter = super::facts::counter_label();
+        counter.set_hexpand(true);
+        counter.set_valign(gtk::Align::Center);
+        let save = gtk::Button::builder()
+            .label(say.get("Save"))
+            .valign(gtk::Align::Center)
+            .build();
+        save.add_css_class("fc-save-instructions");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        row.set_margin_top(6);
+        row.append(&counter);
+        row.append(&save);
+        let problem = ui::problem_label();
+        problem.set_margin_top(6);
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        body.append(&frame);
+        body.append(&row);
+        body.append(&problem);
+        let field = Rc::new(InstructionsField {
+            body,
+            text,
+            counter,
+            save,
+            problem,
+        });
+        {
+            let weak = Rc::downgrade(self);
+            field.text.buffer().connect_changed(move |_| {
+                if let Some(family) = weak.upgrade() {
+                    family.instructions_typed();
+                }
+            });
+        }
+        {
+            let focus = gtk::EventControllerFocus::new();
+            let (weak, connection) = (Rc::downgrade(self), Rc::clone(connection));
+            focus.connect_leave(move |_| {
+                if let Some(family) = weak.upgrade() {
+                    family.save_instructions(&connection);
+                }
+            });
+            field.text.add_controller(focus);
+        }
+        {
+            let (weak, connection) = (Rc::downgrade(self), Rc::clone(connection));
+            field.save.connect_clicked(move |_| {
+                if let Some(family) = weak.upgrade() {
+                    family.save_instructions(&connection);
+                }
+            });
+        }
+        *self.instructions.borrow_mut() = Some(Rc::clone(&field));
+        field
+    }
+
+    /// The counter, Save, and the one line under the field: the typed text's own problem, else a
+    /// save's refusal.
+    fn draw_instructions_state(&self, idle: bool) {
+        let Some(field) = self.instructions.borrow().clone() else {
+            return;
+        };
+        let Some(connection) = Shell::get().connection() else {
+            return;
+        };
+        let shell = Shell::get();
+        let say: &dyn StringCatalog = shell.say.as_ref();
+        let state = connection.session.state();
+        let stored = family_facts::instructions(state.family.as_ref());
+        let typed = super::facts::buffer_text(&field.text);
+        super::facts::draw_counter(
+            &field.counter,
+            &typed,
+            fact_rules::MAX_INSTRUCTIONS_CHARS,
+            say,
+        );
+        field.save.set_sensitive(
+            idle && !self.saving_instructions.get()
+                && fact_rules::can_save_instructions(&typed, stored),
+        );
+        let sentence = family_facts::problem(&typed, true, say)
+            .or_else(|| self.instructions_refusal.borrow().clone());
+        ui::show_problem(&field.problem, sentence.as_deref().unwrap_or(""));
+    }
+
+    /// A keystroke in the instructions: a draft while it differs from the server's text, and the
+    /// server's again once it does not.
+    fn instructions_typed(&self) {
+        if self.drawing.get() {
+            return;
+        }
+        let Some(field) = self.instructions.borrow().clone() else {
+            return;
+        };
+        let Some(connection) = Shell::get().connection() else {
+            return;
+        };
+        let state = connection.session.state();
+        let stored = family_facts::instructions(state.family.as_ref()).to_string();
+        let typed = super::facts::buffer_text(&field.text);
+        if typed == stored {
+            self.instructions_draft.borrow_mut().take();
+        } else if self.instructions_draft.borrow().as_deref() != Some(typed.as_str()) {
+            *self.instructions_draft.borrow_mut() = Some(typed);
+            // Written again: the last refusal was about other words.
+            self.instructions_refusal.borrow_mut().take();
+        }
+        self.draw_instructions_state(self.assistant_pending.borrow().is_none());
+    }
+
+    /// Sends the instructions, whole and normalised as the server keeps them — `""` clears them —
+    /// when they differ from what it holds and it would keep them. One family change at a time, as
+    /// for every switch; the field stays editable, and what is typed meanwhile is sent when it is
+    /// next left. Never logged: the instructions are the owner's words.
+    pub(super) fn save_instructions(self: &Rc<Self>, connection: &Rc<Connection>) {
+        if self.drawing.get() {
+            return;
+        }
+        let Some(field) = self.instructions.borrow().clone() else {
+            return;
+        };
+        let Some(held) = connection.session.state().family else {
+            return;
+        };
+        let stored = family_facts::instructions(Some(&held)).to_string();
+        let typed = super::facts::buffer_text(&field.text);
+        // Words typed for one family are never sent as another's.
+        if self.saving_instructions.get()
+            || self.assistant_pending.borrow().is_some()
+            || self.instructions_family.get() != Some(held.id)
+            || !fact_rules::can_save_instructions(&typed, &stored)
+        {
+            self.draw_instructions_state(self.assistant_pending.borrow().is_none());
+            return;
+        }
+        let sent = fact_rules::normalize(&typed);
+        let patch = FamilyPatch {
+            ai_instructions: Some(sent.clone()),
+            ..FamilyPatch::default()
+        };
+        self.saving_instructions.set(true);
+        self.instructions_refusal.borrow_mut().take();
+        *self.assistant_pending.borrow_mut() = Some(patch.clone());
+        self.redraw_soon();
+        let (weak, connection) = (Rc::downgrade(self), Rc::clone(connection));
+        ui::spawn(async move {
+            let answer = super::family_model(&connection).change(&held, &patch).await;
+            if let Err(error) = connection.session.refresh_family().await {
+                crate::fc_warn!(
+                    "family: the cache refused ({})",
+                    crate::services::log::store_error(&error)
+                );
+            }
+            let Some(me) = weak.upgrade() else {
+                return;
+            };
+            me.saving_instructions.set(false);
+            me.assistant_pending.borrow_mut().take();
+            match answer {
+                Ok(_) => {
+                    crate::fc_info!("family: instructions saved");
+                    // Saved: the field shows what the server kept — unless more was typed while it
+                    // was on its way.
+                    let now = me
+                        .instructions
+                        .borrow()
+                        .as_ref()
+                        .map(|field| super::facts::buffer_text(&field.text));
+                    if now.is_some_and(|now| fact_rules::normalize(&now) == sent) {
+                        me.instructions_draft.borrow_mut().take();
+                    }
+                }
+                Err(error) => {
+                    crate::fc_info!("family: instructions refused ({})", error.code);
+                    let say = Shell::get().say.clone();
+                    *me.instructions_refusal.borrow_mut() =
+                        Some(family_facts::instructions_failure(&error, say.as_ref()));
+                }
+            }
+            me.rebuild();
+        });
+    }
+
     /// One change to the assistant's settings: drawn as the server will apply it while it is on its
     /// way, every control held still, then the family read back and drawn as the server holds it.
     /// A refusal is said (`house_rules::assistant_failure`). One at a time: a change while another

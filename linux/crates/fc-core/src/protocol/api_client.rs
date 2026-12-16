@@ -36,13 +36,14 @@ use super::api_result::{ApiResult, Nothing, TokenStore};
 use super::dtos::{ErrorEnvelope, wire};
 use super::frames::client_frames::SendOptions;
 use super::requests::{
-    AssistantConsentRequest, AssistantConsentResponse, AssistantLookupConsentResponse,
-    AssistantReportResponse, AttachmentResponse, AuthResponse, BoardChangesResponse, BoardResponse,
-    ChatResponse, ChatsResponse, FamilyOnlyResponse, FamilyPatch, FamilyResponse,
-    GroupMemberAnswer, IceServersResponse, InvitationResponse, InvitationsResponse,
-    InviteCodeResponse, JoinAnswer, JoinRequestsResponse, LeftAnswer, MeResponse, MemberResponse,
-    MessagePollDto, MessageReactionsDto, MessageResponse, MessagesResponse, NotePatch, NoteRequest,
-    NoteResponse, PackChangesResponse, PackItemResponse, PackResponse, PollRequest, PollsResponse,
+    AssistantConsentRequest, AssistantConsentResponse, AssistantFactResponse,
+    AssistantFactsResponse, AssistantLookupConsentResponse, AssistantReportResponse,
+    AttachmentResponse, AuthResponse, BoardChangesResponse, BoardResponse, ChatResponse,
+    ChatsResponse, FamilyOnlyResponse, FamilyPatch, FamilyResponse, GroupMemberAnswer,
+    IceServersResponse, InvitationResponse, InvitationsResponse, InviteCodeResponse, JoinAnswer,
+    JoinRequestsResponse, LeftAnswer, MeResponse, MemberResponse, MessagePollDto,
+    MessageReactionsDto, MessageResponse, MessagesResponse, NotePatch, NoteRequest, NoteResponse,
+    PackChangesResponse, PackItemResponse, PackResponse, PollRequest, PollsResponse,
     ReactionsResponse, ReportResponse, ReportsResponse, SendRequest, StatsResponse,
     TranscriptResponse, UserResponse,
 };
@@ -303,6 +304,51 @@ impl ApiClient {
     pub async fn family(&self, family: Option<i64>) -> ApiResult<FamilyResponse> {
         self.send_json(Method::Get, &self.families(family), Payload::Empty)
             .await
+    }
+
+    // ---- the family's own assistant -------------------------------------------------------------
+
+    /// The family's facts, oldest first (docs/protocol.md, "The family's own assistant"): the one
+    /// shown, else the home family. Facts take no frame, so whoever shows them reads them again.
+    pub async fn assistant_facts(&self) -> ApiResult<AssistantFactsResponse> {
+        self.send_json(
+            Method::Get,
+            &format!("{}/assistant/facts", self.families(None)),
+            Payload::Empty,
+        )
+        .await
+    }
+
+    /// Save one fact — the owner's, or any member's while `ai_facts_editors` is `"members"`. The
+    /// text is sent as the server will keep it (`fc_text::facts::normalize`).
+    pub async fn add_assistant_fact(&self, text: &str) -> ApiResult<AssistantFactResponse> {
+        self.send_json(
+            Method::Post,
+            &format!("{}/assistant/facts", self.families(None)),
+            Payload::Json(object(&[("text", Some(json!(text)))])),
+        )
+        .await
+    }
+
+    /// Remove one fact: whoever added it, or the owner. `fact_not_found` is somebody else having
+    /// removed it first.
+    pub async fn remove_assistant_fact(&self, fact_id: i64) -> ApiResult<Nothing> {
+        self.send_nothing(
+            Method::Delete,
+            &format!("{}/assistant/facts/{fact_id}", self.families(None)),
+            Payload::Empty,
+        )
+        .await
+    }
+
+    /// Remove every fact at once — the owner's.
+    pub async fn remove_all_assistant_facts(&self) -> ApiResult<Nothing> {
+        self.send_nothing(
+            Method::Delete,
+            &format!("{}/assistant/facts", self.families(None)),
+            Payload::Empty,
+        )
+        .await
     }
 
     // ---- chats and messages ------------------------------------------------------------------

@@ -14,6 +14,7 @@ pub mod consent;
 pub mod conversation;
 pub mod dialog;
 pub mod emoji_typing;
+pub mod facts;
 pub mod family;
 pub mod gate;
 pub mod group;

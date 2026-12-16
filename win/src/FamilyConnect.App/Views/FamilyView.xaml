@@ -198,6 +198,59 @@
 
                     <!-- Switches that come and go with their neighbours are spaced, not ruled: a rule would be left under nothing. -->
                     <StackPanel x:Name="AssistantSection">
+                        <!--
+                            The family's own assistant (docs/protocol.md, "The family's own assistant"): the owner's instructions,
+                            sent with every question asked in this family and read by every member. Drawn only where the server
+                            takes them (assistant.instructions; FamilyView.DrawInstructions). Saved when the field is left, or
+                            with Save.
+                        -->
+                        <Border x:Name="InstructionsCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel>
+                                <StackPanel Style="{StaticResource CardHeader}">
+                                    <FontIcon Style="{StaticResource CardIcon}" Glyph="&#xE70F;" />
+                                    <TextBlock x:Name="InstructionsHeading" Style="{StaticResource CardTitle}" />
+                                </StackPanel>
+                                <StackPanel Style="{StaticResource CardBody}">
+                                    <TextBox x:Name="InstructionsBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" MaxHeight="240" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="InstructionsCounter" VerticalAlignment="Center" FontFamily="Consolas" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <Button x:Name="InstructionsSave" Grid.Column="1" />
+                                    </Grid>
+                                    <TextBlock x:Name="InstructionsFootnote" Style="{StaticResource Footnote}" />
+                                    <TextBlock x:Name="InstructionsError" Style="{StaticResource Problem}" Visibility="Collapsed" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <!--
+                            The family's facts, the owner's half: whether they go to the assistant at all, and who may add them.
+                            Drawn only where the server keeps facts (assistant.facts); the list itself is everybody's card, below.
+                        -->
+                        <Border x:Name="FactsSettingsCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel Padding="0,0,0,8">
+                                <StackPanel Style="{StaticResource CardHeader}">
+                                    <FontIcon Style="{StaticResource CardIcon}" Glyph="&#xE82F;" />
+                                    <TextBlock x:Name="FactsSettingsHeading" Style="{StaticResource CardTitle}" />
+                                </StackPanel>
+                                <Grid Style="{StaticResource SwitchRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="FactsTitle" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="FactsFootnote" Style="{StaticResource Footnote}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="FactsSwitch" Grid.Column="1" MinWidth="0" VerticalAlignment="Top" />
+                                </Grid>
+                                <StackPanel Padding="20,4,20,12">
+                                    <RadioButtons x:Name="FactsEditorsChoice" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <StackPanel Style="{StaticResource CardHeader}">
@@ -367,6 +420,57 @@
                         <TextBlock x:Name="AssistantError" Margin="2,10,0,0" Style="{StaticResource Problem}" Visibility="Collapsed" />
                     </StackPanel>
                 </StackPanel>
+
+                <!--
+                    The owner's instructions, as every OTHER member sees them: read-only, because they shape every answer
+                    (FamilyView.DrawMemberInstructions). Drawn only where there are some.
+                -->
+                <Border x:Name="MemberInstructionsCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                    <StackPanel>
+                        <StackPanel Style="{StaticResource CardHeader}">
+                            <FontIcon Style="{StaticResource CardIcon}" Glyph="&#xE70F;" />
+                            <TextBlock x:Name="MemberInstructionsHeading" Style="{StaticResource CardTitle}" />
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource CardBody}">
+                            <TextBlock x:Name="MemberInstructionsText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            <TextBlock x:Name="MemberInstructionsFootnote" Style="{StaticResource Footnote}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!--
+                    The family's facts — everybody's card (docs/protocol.md, "The family's own assistant"): the list, read again
+                    whenever this screen opens and after every change, because facts take no frame; Add for whoever may add;
+                    Remove on each fact the reader may remove; and the owner's Remove All Facts…. Drawn only where the server
+                    keeps facts (assistant.facts; FamilyView.DrawFacts).
+                -->
+                <Border x:Name="FactsSection" Style="{StaticResource Card}" Visibility="Collapsed">
+                    <StackPanel>
+                        <StackPanel Style="{StaticResource CardHeader}">
+                            <FontIcon Style="{StaticResource CardIcon}" Glyph="&#xE82F;" />
+                            <TextBlock x:Name="FactsHeading" Style="{StaticResource CardTitle}" />
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource CardBody}">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="FactsLead" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button x:Name="AddFactButton" Grid.Column="1" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock x:Name="FactsOffNote" Style="{StaticResource Footnote}" Visibility="Collapsed" />
+                            <StackPanel x:Name="FactsEmpty" Spacing="2" Visibility="Collapsed">
+                                <TextBlock x:Name="FactsEmptyTitle" FontWeight="SemiBold" />
+                                <TextBlock x:Name="FactsEmptyText" Style="{StaticResource Footnote}" />
+                            </StackPanel>
+                            <StackPanel x:Name="FactsList" />
+                            <TextBlock x:Name="FactsExplanation" Style="{StaticResource Footnote}" />
+                            <HyperlinkButton x:Name="RemoveAllFactsButton" Padding="0,4,0,4" Visibility="Collapsed" />
+                            <TextBlock x:Name="FactsError" Style="{StaticResource Problem}" Visibility="Collapsed" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
 
                 <!--
                     The family's stickers — the pictures sent in a chat, not the notes on the board. Everybody's card, not

@@ -48,8 +48,6 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.AlertDialog
@@ -77,6 +75,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -111,6 +110,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import me.nettrash.familyconnect.ui.components.readableColumn
 import me.nettrash.familyconnect.R
+import me.nettrash.familyconnect.ui.facts.AssistantInstructionsEditor
+import me.nettrash.familyconnect.ui.facts.FamilyFactsSection
+import me.nettrash.familyconnect.ui.facts.MemberInstructions
+import me.nettrash.familyconnect.util.FamilyFacts
 import me.nettrash.familyconnect.data.db.MemberEntity
 import me.nettrash.familyconnect.data.net.dto.BirthdayDto
 import me.nettrash.familyconnect.data.repo.MessageRepository
@@ -128,6 +131,7 @@ import me.nettrash.familyconnect.util.GreetingPlaces
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.autofill.ContentType
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.background
@@ -136,6 +140,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.LocalContentColor
 import me.nettrash.familyconnect.ui.components.ReportSheet
+import me.nettrash.familyconnect.ui.components.PasswordField
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.foundation.layout.Box
 
@@ -249,7 +254,7 @@ fun FamilyAdminScreen(
                                 exit = shrinkVertically(tween(200)) + fadeOut(tween(200)),
                             ) {
                                 ListItem(
-                                    headlineContent = { Text(request.user.displayName) },
+                                    content = { Text(request.user.displayName) },
                                     supportingContent = { Text("@${request.user.username}") },
                                     leadingContent = {
                                         // Initials on purpose: a pending
@@ -375,7 +380,7 @@ fun FamilyAdminScreen(
                 // while the owner holds no other family to invite from.
                 if (canInvite) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.s_invite)) },
+                        content = { Text(stringResource(R.string.s_invite)) },
                         leadingContent = { Icon(Icons.Outlined.GroupAdd, contentDescription = null) },
                         modifier = Modifier.clickable(enabled = !state.busy) { inviting = true },
                     )
@@ -390,7 +395,7 @@ fun FamilyAdminScreen(
                     state.invitations.forEach { invitation ->
                         key(invitation.id) {
                             ListItem(
-                                headlineContent = { Text(invitation.user.displayName) },
+                                content = { Text(invitation.user.displayName) },
                                 leadingContent = {
                                     Avatar(name = invitation.user.displayName, userId = invitation.user.id)
                                 },
@@ -650,7 +655,7 @@ fun FamilyAdminScreen(
                     modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                 )
                 ListItem(
-                    headlineContent = {
+                    content = {
                         // Unset is not English, on the wire or here: a
                         // family that never chose reads as "Not set", and
                         // choosing English is a different thing they can
@@ -684,13 +689,87 @@ fun FamilyAdminScreen(
                 )
                 SectionDivider()
 
+                // -- The family's own assistant ----------------------------------------
+                // First among the assistant's settings, as on iOS: the
+                // instructions shape every answer, and the facts switch says
+                // what else goes with a question (docs/protocol.md, "The
+                // family's own assistant"). Each HIDDEN on a server that does
+                // not offer it — a field that is kept and never sent would
+                // promise something untrue.
+                if (state.assistantInstructions) {
+                    AssistantInstructionsEditor(
+                        stored = state.aiInstructions,
+                        busy = state.busy,
+                        onSave = viewModel::setAiInstructions,
+                    )
+                    SectionDivider()
+                }
+                if (state.assistantFacts) {
+                    Text(
+                        text = stringResource(R.string.s_facts_for_the_assistant),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                    ListItem(
+                        content = { Text(stringResource(R.string.s_use_family_facts)) },
+                        // What leaves, when, and that it is off unless turned
+                        // on — said in full, like the other switches about
+                        // what leaves the server.
+                        supportingContent = { Text(stringResource(R.string.s_use_family_facts_explanation)) },
+                        trailingContent = {
+                            Switch(
+                                checked = state.aiFacts,
+                                onCheckedChange = viewModel::setAiFacts,
+                                enabled = !state.busy,
+                                modifier = Modifier.testTag("facts-switch"),
+                            )
+                        },
+                        modifier = Modifier.clickable(enabled = !state.busy) {
+                            viewModel.setAiFacts(!state.aiFacts)
+                        },
+                    )
+                    Text(
+                        text = stringResource(R.string.s_who_can_add_facts),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp),
+                    )
+                    // Anything but "members" is the owner alone, so a value
+                    // this client does not know selects "Only me".
+                    val everyMember = state.aiFactsEditors == FamilyFacts.EVERY_MEMBER
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                            .testTag("facts-editors"),
+                    ) {
+                        SegmentedButton(
+                            selected = !everyMember,
+                            onClick = { if (everyMember) viewModel.setAiFactsEditors(FamilyFacts.OWNER_ONLY) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            enabled = !state.busy,
+                        ) {
+                            Text(stringResource(R.string.s_only_me))
+                        }
+                        SegmentedButton(
+                            selected = everyMember,
+                            onClick = { if (!everyMember) viewModel.setAiFactsEditors(FamilyFacts.EVERY_MEMBER) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            enabled = !state.busy,
+                        ) {
+                            Text(stringResource(R.string.s_every_member))
+                        }
+                    }
+                    SectionDivider()
+                }
+
                 // -- What a mention of the assistant may see ---------------------------
                 // This is the setting that decides what leaves the
                 // server, so it says so in full rather than behind a
                 // label — same treatment as the two privacy switches in
                 // Settings.
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.s_assistant_history)) },
+                    content = { Text(stringResource(R.string.s_assistant_history)) },
                     supportingContent = {
                         Text(stringResource(R.string.s_assistant_history_explanation))
                     },
@@ -715,7 +794,7 @@ fun FamilyAdminScreen(
                 // (docs/protocol.md, "Pictures").
                 if (state.assistantVision) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.s_assistant_vision)) },
+                        content = { Text(stringResource(R.string.s_assistant_vision)) },
                         supportingContent = {
                             Text(stringResource(R.string.s_assistant_vision_explanation))
                         },
@@ -748,7 +827,7 @@ fun FamilyAdminScreen(
                 val historyPhotosSwitch = state.historyPhotosSwitch
                 val historyPhotosEnabled = !state.busy && historyPhotosSwitch.isEnabled
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.s_assistant_history_photos)) },
+                    content = { Text(stringResource(R.string.s_assistant_history_photos)) },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.s_assistant_history_photos_explanation))
@@ -783,7 +862,7 @@ fun FamilyAdminScreen(
                 // the SAME two locks and the same withheld-with-the-reason
                 // rule as "Recent photos" above, so the two cannot disagree.
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.s_assistant_faces)) },
+                    content = { Text(stringResource(R.string.s_assistant_faces)) },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.s_assistant_faces_explanation))
@@ -825,7 +904,7 @@ fun FamilyAdminScreen(
                 if (transcriptsProcessor != null) {
                     val transcriptsEnabled = !state.busy && state.assistantTranscribe
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.s_assistant_transcripts)) },
+                        content = { Text(stringResource(R.string.s_assistant_transcripts)) },
                         supportingContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -863,7 +942,7 @@ fun FamilyAdminScreen(
                     val lookupsEnabled = !state.busy
                     ListItem(
                         overlineContent = { Text(stringResource(R.string.s_looking_things_up)) },
-                        headlineContent = { Text(stringResource(R.string.s_assistant_lookups)) },
+                        content = { Text(stringResource(R.string.s_assistant_lookups)) },
                         supportingContent = {
                             Text(
                                 stringResource(
@@ -894,7 +973,7 @@ fun FamilyAdminScreen(
                 // than hiding it, for the reason recorded on the state field.
                 val greetingEnabled = !state.busy && state.greetingsEnabled
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.s_assistant_greeting)) },
+                    content = { Text(stringResource(R.string.s_assistant_greeting)) },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.s_assistant_greeting_explanation))
@@ -936,6 +1015,25 @@ fun FamilyAdminScreen(
                 SectionDivider()
             }
 
+            // -- What a member sees of the family's own assistant -------------------
+            // The owner's instructions, read-only, because they shape every
+            // answer — the owner edits them above instead. Only where the
+            // server sends them and the owner wrote some.
+            if (!isOwner && state.assistantInstructions && state.aiInstructions.isNotEmpty()) {
+                MemberInstructions(text = state.aiInstructions)
+                SectionDivider()
+            }
+
+            // -- Family facts --------------------------------------------------------
+            // For EVERY member, like the stickers below: anybody reads the
+            // list, the owner — or everyone, when the owner says so — adds,
+            // and whoever added a fact removes it. Only where the server
+            // keeps facts.
+            if (state.assistantFacts) {
+                FamilyFactsSection()
+                SectionDivider()
+            }
+
             // -- Family stickers ----------------------------------------------------
             // For EVERY member, above the roster and outside the owner's
             // block: anybody in the family may add to the pack, and whoever
@@ -960,7 +1058,7 @@ fun FamilyAdminScreen(
                         exit = shrinkVertically(tween(200)) + fadeOut(tween(200)),
                     ) {
                         ListItem(
-                            headlineContent = { Text(member.displayName) },
+                            content = { Text(member.displayName) },
                             supportingContent = {
                                 // Every member sees a birthday that is
                                 // set — knowing when it is, is the whole
@@ -1291,30 +1389,23 @@ fun SetPasswordDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(explanation, style = MaterialTheme.typography.bodyMedium)
                 if (onCurrentPasswordChange != null) {
-                    OutlinedTextField(
+                    PasswordField(
                         value = currentPassword.orEmpty(),
                         onValueChange = onCurrentPasswordChange,
-                        label = { Text(stringResource(R.string.s_current_password)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        label = stringResource(R.string.s_current_password),
                     )
                 }
-                OutlinedTextField(
+                PasswordField(
                     value = password,
                     onValueChange = { password = it; problem = null },
-                    label = { Text(stringResource(R.string.s_new_password)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    label = stringResource(R.string.s_new_password),
+                    contentType = ContentType.NewPassword,
                 )
-                OutlinedTextField(
+                PasswordField(
                     value = confirmation,
                     onValueChange = { confirmation = it; problem = null },
-                    label = { Text(stringResource(R.string.s_confirm_new_password)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    label = stringResource(R.string.s_confirm_new_password),
+                    contentType = ContentType.NewPassword,
                 )
                 problem?.let {
                     Text(
@@ -1700,7 +1791,7 @@ private fun InvitePickerDialog(
                     candidates.forEach { member ->
                         val invited = member.userId in invitedUserIds
                         ListItem(
-                            headlineContent = { Text(member.displayName) },
+                            content = { Text(member.displayName) },
                             leadingContent = {
                                 Avatar(
                                     name = member.displayName,

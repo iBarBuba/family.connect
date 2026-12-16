@@ -2,8 +2,15 @@
 //! ported from the web client's attachment view (`web/src/views/attachments.rs`), which is where
 //! these rules were first written down, and tested with its vectors.
 
-use fc_core::protocol::AttachmentDto;
+use std::collections::HashMap;
+
+use fc_core::protocol::{AttachmentDto, MessageDto};
+use fc_core::store::times;
+use fc_core::text::string_catalog::StringCatalog;
 use fc_text::media;
+use time::OffsetDateTime;
+
+use crate::date_culture::{TimeZone, local};
 
 /// Which bytes a tile draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -92,25 +99,196 @@ pub fn safe_file_name(name: &str) -> String {
     }
 }
 
-/// What a download is saved as: its own name, or one made from its kind and type.
+/// What a dragged-out attachment is called: its own name, or one made from its kind and type. A
+/// save names it by [`save_name`], which knows when the message was sent.
 pub fn file_name(attachment: &AttachmentDto) -> String {
     if let Some(name) = attachment.name.as_deref().filter(|name| !name.is_empty()) {
         return name.to_string();
     }
-    let extension = match attachment.mime.as_deref().map(media::essence).as_deref() {
-        Some("image/jpeg") => "jpg",
-        Some("image/png") => "png",
-        Some("image/webp") => "webp",
-        Some("image/heic") => "heic",
-        Some("video/quicktime") => "mov",
-        Some("video/mp4") => "mp4",
-        Some("audio/mp4") => "m4a",
-        Some("audio/mpeg") => "mp3",
-        Some("audio/wav") => "wav",
-        Some("audio/ogg") => "ogg",
-        _ => "bin",
-    };
+    let extension = known_extension(attachment.mime.as_deref()).unwrap_or("bin");
     format!("{}-{}.{extension}", attachment.kind, attachment.id.max(0))
+}
+
+// ---- saving and opening a chat's attachments (#138, #186) ----------------------------------------
+//
+// ONE rule on every client (docs/attachment-saving-2026-12-15.md; `AttachmentFiles.cs`): every
+// attachment that is a file can be saved, from the viewer and from the message's menu. A location
+// is not a file — everything it has is on the attachment, and asking the server for its bytes is a
+// 400 — so it gets no Save. Linux keeps no Share (D12).
+
+/// One attachment of a message, as a menu lists it when there are several to pick from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttachmentChoice {
+    pub attachment: AttachmentDto,
+    pub label: String,
+}
+
+/// Whether there are bytes to save: everything but a location.
+pub fn has_file(attachment: &AttachmentDto) -> bool {
+    attachment.kind != "location"
+}
+
+/// Whether the attachment came with a name of its own — a file. An empty one is no name.
+pub fn has_own_name(attachment: &AttachmentDto) -> bool {
+    attachment
+        .name
+        .as_deref()
+        .is_some_and(|name| !name.is_empty())
+}
+
+/// What "Save…" lists when a message has several: each attachment with a file — a file by its own
+/// name, anything else by its kind, numbered when the kind repeats ("Photo 1", "Photo 2"). The
+/// number follows the word with a plain space, which reads in every language the app speaks
+/// without a sentence of its own.
+pub fn choices(attachments: &[AttachmentDto], say: &dyn StringCatalog) -> Vec<AttachmentChoice> {
+    listed(attachments.iter().filter(|a| has_file(a)), say)
+}
+
+/// What "Open file" lists: the message's files, by their names.
+pub fn files(attachments: &[AttachmentDto], say: &dyn StringCatalog) -> Vec<AttachmentChoice> {
+    listed(attachments.iter().filter(|a| a.kind == "file"), say)
+}
+
+fn listed<'a>(
+    targets: impl Iterator<Item = &'a AttachmentDto>,
+    say: &dyn StringCatalog,
+) -> Vec<AttachmentChoice> {
+    let all: Vec<&AttachmentDto> = targets.collect();
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for target in all.iter().filter(|target| !has_own_name(target)) {
+        *counts
+            .entry(kind_word(target, say).to_string())
+            .or_default() += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    all.into_iter()
+        .map(|target| {
+            let label = match target.name.as_deref() {
+                Some(name) if has_own_name(target) => name.to_string(),
+                _ => {
+                    let kind = kind_word(target, say).to_string();
+                    let place = seen.entry(kind.clone()).or_default();
+                    *place += 1;
+                    if counts.get(&kind).copied().unwrap_or(0) > 1 {
+                        format!("{kind} {place}")
+                    } else {
+                        kind
+                    }
+                }
+            };
+            AttachmentChoice {
+                attachment: target.clone(),
+                label,
+            }
+        })
+        .collect()
+}
+
+/// The kind's own word, from the catalogue every client shares.
+pub fn kind_word<'a>(attachment: &AttachmentDto, say: &'a dyn StringCatalog) -> &'a str {
+    let video = attachment.kind == "video";
+    if attachment.sticker {
+        say.get("Sticker")
+    } else if video && attachment.round {
+        say.get("Video message")
+    } else if video && attachment.animation {
+        say.get("GIF")
+    } else if video {
+        say.get("Video")
+    } else if attachment.kind == "audio" {
+        say.get("Audio")
+    } else {
+        say.get("Photo")
+    }
+}
+
+/// What a chat's attachment is saved as (#138): a file keeps its own name, cleaned; anything else
+/// is `<kind> yyyy-MM-dd HH.mm.ss[ (n)].<ext>` — its kind's word, when the message was sent
+/// (`sent_at`, milliseconds since the epoch) in `zone`, and from the second of a kind on, its place
+/// among them. `attachments` is everything it was sent with — the message's attachments, or the
+/// viewer's album of its photos and videos: counted per kind, the two count the same.
+pub fn save_name(
+    attachment: &AttachmentDto,
+    attachments: &[AttachmentDto],
+    sent_at: i64,
+    zone: &dyn TimeZone,
+    say: &dyn StringCatalog,
+) -> String {
+    if let Some(name) = attachment
+        .name
+        .as_deref()
+        .filter(|_| has_own_name(attachment))
+    {
+        return safe_file_name(name);
+    }
+    let kind = kind_word(attachment, say);
+    let position = attachments
+        .iter()
+        .filter(|other| !has_own_name(other) && kind_word(other, say) == kind)
+        .position(|other| other.id == attachment.id)
+        .map_or(1, |index| index + 1);
+    let suffix = if position > 1 {
+        format!(" ({position})")
+    } else {
+        String::new()
+    };
+    safe_file_name(&format!(
+        "{kind} {}{suffix}.{}",
+        timestamp(sent_at, zone),
+        extension(attachment)
+    ))
+}
+
+/// When `message` was sent, in milliseconds since the epoch — or `None` for a stamp that is not one.
+pub fn sent_at(message: &MessageDto) -> Option<i64> {
+    times::instant(Some(&message.created_at))
+}
+
+/// `yyyy-MM-dd HH.mm.ss` in `zone`: Gregorian, ASCII digits, and DOTS — `:` is not allowed in a
+/// Windows file name, and a name saved here goes on to USB sticks and SMB shares
+/// ([`safe_file_name`]).
+pub fn timestamp(milliseconds: i64, zone: &dyn TimeZone) -> String {
+    let instant = OffsetDateTime::from_unix_timestamp_nanos(i128::from(milliseconds) * 1_000_000)
+        .unwrap_or(OffsetDateTime::UNIX_EPOCH);
+    let wall = local(instant, zone);
+    format!(
+        "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
+        wall.year(),
+        u8::from(wall.month()),
+        wall.day(),
+        wall.hour(),
+        wall.minute(),
+        wall.second()
+    )
+}
+
+/// The extension for an attachment's type: every type the server accepts (`server/src/models.rs`,
+/// `ACCEPTED`), so nothing is saved as something else; for a type it does not, the kind's usual one.
+pub fn extension(attachment: &AttachmentDto) -> &'static str {
+    known_extension(attachment.mime.as_deref()).unwrap_or(match attachment.kind.as_str() {
+        "video" => "mp4",
+        "audio" => "m4a",
+        _ => "jpg",
+    })
+}
+
+fn known_extension(mime: Option<&str>) -> Option<&'static str> {
+    let essence = media::essence(mime?);
+    Some(match essence.as_str() {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/heic" => "heic",
+        "image/heif" => "heif",
+        "image/webp" => "webp",
+        "video/mp4" => "mp4",
+        "video/quicktime" => "mov",
+        "audio/mp4" | "audio/m4a" | "audio/x-m4a" => "m4a",
+        "audio/mpeg" => "mp3",
+        "audio/ogg" => "ogg",
+        "audio/aac" => "aac",
+        "audio/wav" | "audio/x-wav" => "wav",
+        _ => return None,
+    })
 }
 
 /// A long name with its middle given up, so its start AND its extension stay readable. Counted in
