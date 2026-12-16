@@ -297,7 +297,7 @@ internal fun VoiceMessageRow(
 
     val pauseThis: () -> Unit = remember(attachment.id) {
         {
-            player?.runCatching { if (isPlaying) pause() }
+            val _ = player?.runCatching { if (isPlaying) pause() }
             isPlaying = false
         }
     }
@@ -305,7 +305,7 @@ internal fun VoiceMessageRow(
     DisposableEffect(attachment.id) {
         onDispose {
             coordinator.stopped(pauseThis)
-            player?.runCatching { release() }
+            val _ = player?.runCatching { release() }
             player = null
         }
     }
@@ -323,7 +323,7 @@ internal fun VoiceMessageRow(
 
     val seek: (Long) -> Unit = { target ->
         positionMs = target.coerceIn(0L, totalMs)
-        player?.runCatching { seekTo(positionMs.toInt()) }
+        val _ = player?.runCatching { seekTo(positionMs.toInt()) }
     }
 
     val waitsForTheRecording = stringResource(R.string.s_play_after_recording)
@@ -352,7 +352,7 @@ internal fun VoiceMessageRow(
             // Replaying after it ran to the end starts from the top; a seek
             // made before the first play starts where it was put.
             if (positionMs >= totalMs - 200) positionMs = 0L
-            if (positionMs > 0L) ready.runCatching { seekTo(positionMs.toInt()) }
+            if (positionMs > 0L) { val _ = ready.runCatching { seekTo(positionMs.toInt()) } }
             ready.start()
             ready.applySpeed(currentSpeed)
             isPlaying = true
@@ -523,7 +523,7 @@ fun VoiceSpeedChip(speed: Float, onStep: () -> Unit, modifier: Modifier = Modifi
 
 /** Speed through PlaybackParams; a player that refuses it plays at 1×. */
 private fun MediaPlayer.applySpeed(speed: Float) {
-    runCatching { playbackParams = playbackParams.setSpeed(speed) }
+    val _ = runCatching { playbackParams = playbackParams.setSpeed(speed) }
 }
 
 /**

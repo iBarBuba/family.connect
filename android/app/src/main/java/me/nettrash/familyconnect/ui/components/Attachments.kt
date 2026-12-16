@@ -750,7 +750,7 @@ private fun openInMaps(context: Context, latitude: Double, longitude: Double, la
     val intent = Intent(Intent.ACTION_VIEW, uri)
     // No map app installed is a real state on a stripped device; failing
     // silently beats an ActivityNotFoundException taking the app down.
-    runCatching { context.startActivity(intent) }
+    val _ = runCatching { context.startActivity(intent) }
 }
 
 /**

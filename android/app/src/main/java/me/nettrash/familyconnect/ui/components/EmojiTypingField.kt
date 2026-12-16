@@ -18,8 +18,8 @@
  *
  * - [EmojiTypingField], for a field holding a TextFieldValue;
  * - [EmojiTypingInput], an InputTransformation for a state-based field (the
- *   chat composer) — chained BEFORE the length limit, so the limit is
- *   always the last word;
+ *   chat composer and the thread reply) — in the composer chained BEFORE the
+ *   length limit, so the limit is always the last word;
  * - [proseValue], for a field whose model is a plain String: it keeps the
  *   TextFieldValue (and so the caret) the String overload would have kept
  *   privately, which the take-back needs to put the caret behind what it

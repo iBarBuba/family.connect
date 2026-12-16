@@ -132,7 +132,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -219,6 +218,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -226,6 +226,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
@@ -799,7 +800,7 @@ fun ChatScreen(
     val startRecording: () -> Unit = { viewModel.recordVoiceMessage(voiceEnvironment()) }
     // Refused for good: the strip's Open Settings goes to this app's page.
     val openAppSettings: () -> Unit = {
-        runCatching {
+        val _ = runCatching {
             context.startActivity(
                 Intent(
                     android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1160,11 +1161,11 @@ fun ChatScreen(
                     if (hapticsOnThisDevice) haptics.performHapticFeedback(effect.haptic.feedback())
                 ChatViewModel.VoiceEffect.FocusSlot -> {
                     focusManager.clearFocus(force = true)
-                    runCatching { slotFocus.requestFocus() }
+                    val _ = runCatching { slotFocus.requestFocus() }
                 }
                 ChatViewModel.VoiceEffect.Ended ->
                     if (keyboardAttached) {
-                        runCatching { focusRequester.requestFocus() }
+                        val _ = runCatching { focusRequester.requestFocus() }
                         // ...WITHOUT the on-screen keyboard (#106, section 3):
                         // focusing a text field raises the IME on any device
                         // set to show it beside a physical keyboard, so a
@@ -3238,7 +3239,11 @@ internal fun ReactionSearchSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.semantics { paneTitle = sheetTitle },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // Straight to full height, as skipPartiallyExpanded = true did.
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
@@ -3802,7 +3807,7 @@ internal fun MessageBubble(
                         mapPreviewsEnabled = mapPreviewsEnabled,
                         onRequestPreview = onRequestPreview,
                         streamUrl = streamUrl,
-                        onOpenLink = { runCatching { uriHandler.openUri(it) } },
+                        onOpenLink = { val _ = runCatching { uriHandler.openUri(it) } },
                         onFailedTap = onFailedTap,
                         onToggleReaction = { emoji ->
                             entity.serverId?.let { onToggleReaction(it, emoji) }
@@ -5518,7 +5523,7 @@ private fun ColumnScope.TextBlock(
                     }
                     // openUri throws when no app handles the scheme
                     // (tel: on some tablets) — a dead tap beats a crash.
-                    runCatching { uriHandler.openUri(span.url) }
+                    val _ = runCatching { uriHandler.openUri(span.url) }
                 },
                 onDoubleTap = if (acked) ({ currentDoubleTap() }) else null,
                 onLongPress = if (acked) ({ currentLongPress() }) else null,
@@ -7182,7 +7187,7 @@ internal fun InputBar(
                                                     AssistantMention.appendedToken(state.text.toString())?.let { token ->
                                                         state.edit { append(token) }
                                                     }
-                                                    runCatching { focusRequester.requestFocus() }
+                                                    val _ = runCatching { focusRequester.requestFocus() }
                                                 },
                                             )
                                             AttachMenu.Item.LOCATION -> DropdownMenuItem(

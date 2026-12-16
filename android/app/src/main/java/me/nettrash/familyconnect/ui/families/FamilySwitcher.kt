@@ -143,7 +143,7 @@ fun FamilySwitcherSheet(
             }
             state.pending.forEach { request ->
                 ListItem(
-                    headlineContent = { Text(request.familyName) },
+                    content = { Text(request.familyName) },
                     supportingContent = { Text(stringResource(R.string.s_waiting_for_approval)) },
                     leadingContent = {
                         Icon(Icons.Outlined.HourglassEmpty, contentDescription = null)
@@ -216,7 +216,7 @@ private fun FamilyRow(family: FamilyDto, unread: Int, current: Boolean, onClick:
     ) {
         ListItem(
             modifier = Modifier.clearAndSetSemantics { },
-            headlineContent = {
+            content = {
                 Text(family.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
             },
             leadingContent = { Icon(Icons.Outlined.Groups, contentDescription = null) },
@@ -241,7 +241,7 @@ private fun FamilyRow(family: FamilyDto, unread: Int, current: Boolean, onClick:
 @Composable
 private fun ActionRow(label: String, icon: @Composable () -> Unit, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(label) },
+        content = { Text(label) },
         leadingContent = icon,
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

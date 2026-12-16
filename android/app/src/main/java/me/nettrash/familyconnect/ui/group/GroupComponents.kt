@@ -90,7 +90,7 @@ fun GroupMemberPicker(
         candidates.forEach { member ->
             val checked = member.userId in selected
             ListItem(
-                headlineContent = { Text(member.resolvedDisplayName(context)) },
+                content = { Text(member.resolvedDisplayName(context)) },
                 supportingContent = { Text("@${member.username}") },
                 leadingContent = {
                     Avatar(

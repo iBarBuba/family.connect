@@ -133,7 +133,7 @@ class SystemAudioInterruptions(context: Context) : AudioInterruptions {
     override fun end() {
         request?.let(audio::abandonAudioFocusRequest)
         request = null
-        noisy?.let { receiver -> runCatching { appContext.unregisterReceiver(receiver) } }
+        noisy?.let { receiver -> val _ = runCatching { appContext.unregisterReceiver(receiver) } }
         noisy = null
     }
 }

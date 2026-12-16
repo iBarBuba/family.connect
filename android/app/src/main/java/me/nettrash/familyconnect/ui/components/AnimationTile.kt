@@ -303,7 +303,7 @@ private class LoopingPlayer(
 
     fun resume() {
         resumed = true
-        if (prepared && !held) runCatching { player?.start() }
+        if (prepared && !held) { val _ = runCatching { player?.start() } }
     }
 
     /**
@@ -315,19 +315,19 @@ private class LoopingPlayer(
         if (held == value) return
         held = value
         if (value) {
-            runCatching { if (player?.isPlaying == true) player?.pause() }
+            val _ = runCatching { if (player?.isPlaying == true) player?.pause() }
             return
         }
         waiting?.let { texture ->
             waiting = null
             open(texture)
         }
-        if (prepared && resumed) runCatching { player?.start() }
+        if (prepared && resumed) { val _ = runCatching { player?.start() } }
     }
 
     fun pause() {
         resumed = false
-        runCatching { if (player?.isPlaying == true) player?.pause() }
+        val _ = runCatching { if (player?.isPlaying == true) player?.pause() }
     }
 
     fun release() {
@@ -392,7 +392,7 @@ private class LoopingPlayer(
                 setOnPreparedListener { ready ->
                     if (ready !== player) return@setOnPreparedListener
                     prepared = true
-                    if (resumed && !held) runCatching { ready.start() }
+                    if (resumed && !held) { val _ = runCatching { ready.start() } }
                 }
                 // A failure leaves the poster: nothing to say over a picture.
                 setOnErrorListener { _, _, _ -> true }
@@ -440,13 +440,13 @@ internal object PlayerReaper {
     fun release(player: MediaPlayer?, surface: Surface?) {
         if (player == null && surface == null) return
         thread.execute {
-            runCatching { player?.release() }
-            runCatching { surface?.release() }
+            val _ = runCatching { player?.release() }
+            val _ = runCatching { surface?.release() }
         }
     }
 
     fun release(texture: SurfaceTexture) {
-        thread.execute { runCatching { texture.release() } }
+        thread.execute { val _ = runCatching { texture.release() } }
     }
 }
 

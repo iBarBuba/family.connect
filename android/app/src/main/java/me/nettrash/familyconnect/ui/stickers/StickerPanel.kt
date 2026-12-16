@@ -330,7 +330,7 @@ fun FamilyStickersSection(
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
         )
         ListItem(
-            headlineContent = {
+            content = {
                 Text(stringResource(R.string.s_family_stickers_count, items.size, ceiling.maxItems))
             },
             supportingContent = { Text(stringResource(R.string.s_family_stickers_explanation)) },

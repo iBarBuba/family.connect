@@ -396,7 +396,7 @@ class WebRtcClient(
         val capturer = videoCapturer ?: return
         if (!capturing) return
         capturing = false
-        runCatching { capturer.stopCapture() }
+        val _ = runCatching { capturer.stopCapture() }
     }
 
     override fun flipCamera() {
@@ -488,21 +488,21 @@ class WebRtcClient(
         //   4. The capturer, its SurfaceTextureHelper and the sources go
         //      AFTER the connection that consumed their frames.
         synchronized(videoLock) {
-            runCatching { localSink?.let { videoTrack?.removeSink(it) } }
-            runCatching { remoteSink?.let { remoteVideoTrack?.removeSink(it) } }
+            val _ = runCatching { localSink?.let { videoTrack?.removeSink(it) } }
+            val _ = runCatching { remoteSink?.let { remoteVideoTrack?.removeSink(it) } }
             localSink = null
             remoteSink = null
             remoteVideoTrack = null
         }
         remoteAudioTrack = null
-        runCatching { videoCapturer?.stopCapture() }
+        val _ = runCatching { videoCapturer?.stopCapture() }
         capturing = false
-        runCatching { connection.close() }
-        runCatching { connection.dispose() }
-        runCatching { videoCapturer?.dispose() }
-        runCatching { surfaceTextureHelper?.dispose() }
-        runCatching { videoSource?.dispose() }
-        runCatching { audioSource.dispose() }
+        val _ = runCatching { connection.close() }
+        val _ = runCatching { connection.dispose() }
+        val _ = runCatching { videoCapturer?.dispose() }
+        val _ = runCatching { surfaceTextureHelper?.dispose() }
+        val _ = runCatching { videoSource?.dispose() }
+        val _ = runCatching { audioSource.dispose() }
     }
 
     private companion object {
