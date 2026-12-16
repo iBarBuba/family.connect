@@ -111,10 +111,13 @@ val releaseSigning: Map<String, String>? = run {
 
 android {
     namespace = "me.nettrash.familyconnect"
-    // 37 (Android 17). core-telecom 1.1.x — the Phone app's call log for
-    // Family calls (TelecomCalls) — needs at least 36.1, and core 1.19 and
-    // Compose 1.12 need 37, so 37.0 covers all of them without a minor.
-    compileSdk = 37
+    // 37.1 (Android 17's first minor SDK). core-telecom 1.1.x — the Phone
+    // app's call log for Family calls (TelecomCalls) — needs at least 36.1,
+    // core 1.19 needs 37, and Compose 1.13 and maps-compose 10 need 37.1
+    // (#190).
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "me.nettrash.familyconnect"

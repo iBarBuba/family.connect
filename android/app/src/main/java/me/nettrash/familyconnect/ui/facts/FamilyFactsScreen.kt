@@ -110,7 +110,7 @@ fun FamilyFactsSection(
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     ListItem(
-        headlineContent = { Text(stringResource(R.string.s_family_facts)) },
+        content = { Text(stringResource(R.string.s_family_facts)) },
         supportingContent = { Text(stringResource(R.string.s_family_facts_row)) },
         leadingContent = { Icon(Icons.Outlined.Lightbulb, contentDescription = null) },
         trailingContent = {
@@ -322,7 +322,7 @@ private fun FactRow(
     enabled: Boolean,
 ) {
     ListItem(
-        headlineContent = {
+        content = {
             SelectionContainer { Text(fact.text) }
         },
         supportingContent = { Text(byline) },

@@ -51,15 +51,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -69,6 +65,7 @@ import me.nettrash.familyconnect.R
 import me.nettrash.familyconnect.data.repo.FamilyStatus
 import me.nettrash.familyconnect.ui.components.BusyButtonContent
 import me.nettrash.familyconnect.ui.components.ErrorCard
+import me.nettrash.familyconnect.ui.components.PasswordField
 
 @Composable
 fun AuthScreen(
@@ -160,22 +157,18 @@ fun AuthScreen(
             }
 
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            PasswordField(
                 value = state.password,
                 onValueChange = viewModel::onPasswordChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        contentType =
-                            if (state.mode == AuthViewModel.Mode.REGISTER) ContentType.NewPassword
-                            else ContentType.Password
-                    },
-                label = { Text(stringResource(R.string.s_password)) },
-                singleLine = true,
-                keyboardActions = KeyboardActions(onGo = { viewModel.submit() }),
-                visualTransformation =
-                    if (passwordVisible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.s_password),
+                visible = passwordVisible,
+                contentType =
+                    if (state.mode == AuthViewModel.Mode.REGISTER) ContentType.NewPassword
+                    else ContentType.Password,
+                // Go submits from the keyboard's own key.
+                imeAction = ImeAction.Go,
+                onImeAction = viewModel::submit,
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
@@ -187,8 +180,6 @@ fun AuthScreen(
                         )
                     }
                 },
-                // Go submits from the keyboard's own key (keyboardActions above).
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                 isError = state.passwordError != null,
                 supportingText = state.passwordError?.let { { Text(it) } },
             )

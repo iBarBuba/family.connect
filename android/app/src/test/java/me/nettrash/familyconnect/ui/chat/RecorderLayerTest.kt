@@ -36,6 +36,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,9 +140,12 @@ class RecorderLayerTest {
         scope.cancel()
     }
 
+    private var inputModes: InputModeManager? = null
+
     private fun show(permissions: VideoMessageRecorder.Permissions = VideoMessageRecorder.Permissions(true, true)) {
         compose.runOnIdle { recorder.open(session, host, permissions) }
         compose.setContent {
+            inputModes = LocalInputModeManager.current
             val state by recorder.state.collectAsState()
             if (state.isOpen) {
                 RecorderLayer(
@@ -312,6 +318,9 @@ class RecorderLayerTest {
     fun returnIsTheSlotWhereverFocusIs() {
         show()
         compose.runOnIdle { camera.listener!!.firstFrame() }
+        // A hardware keyboard, as this behaviour is for: since Compose 1.13
+        // a RequestFocus in touch mode leaves a button unfocused (#190).
+        compose.runOnIdle { assertThat(inputModes!!.requestInputMode(InputMode.Keyboard)).isTrue() }
 
         val close = compose.onNodeWithContentDescription("Close")
         close.performSemanticsAction(SemanticsActions.RequestFocus)
