@@ -1,81 +1,108 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Regenerate the Serbian resources for both platforms from serbian.py.
+"""Write every Serbian Latin string from the Cyrillic beside it.
 
-Serbian Cyrillic is the SOURCE OF TRUTH; Serbian Latin is transliterated from
-it, never translated separately — the mapping is 1:1, so the two scripts
-cannot drift apart. Edit the Cyrillic in serbian.py (and serbian_android.py
-for the strings Android does not share with iOS), then run this.
+Serbian ships in two scripts and is translated once. The Cyrillic (`sr`) in the
+files below is the SOURCE OF TRUTH, edited there like any other language; the
+Latin (`sr-Latn`) is transliterated from it, never translated separately.
 
-    python3 tools/i18n/regenerate_serbian.py
+    python3 tools/i18n/regenerate_serbian.py           # writes the Latin
+    python3 tools/i18n/regenerate_serbian.py --check   # CI: writes nothing, exits 1 if owed
 
-Writes:
-    ios/FamilyConnect/Localizable.xcstrings      sr + sr-Latn localizations
-    android/app/src/main/res/values-sr/          Cyrillic
-    android/app/src/main/res/values-b+sr+Latn/   Latin
+There is no list of translations here on purpose. This script used to write the
+apps' files from its own copy of the Serbian; strings were added to the files
+and not to the copy, and from September 2026 it could not run at all (#201).
 
-The .xcstrings writer is byte-lossless: it asserts that re-serialising the
-untouched file reproduces it exactly before changing anything, so a run that
-adds one string does not reformat five thousand lines. See the xcstrings
-notes in the repo history for the four rules that make that hold.
+Only the Latin is ever written, and a file whose Latin is right is not touched.
 """
 
-import collections
-import io
+import difflib
 import json
-import os
+import pathlib
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, HERE)
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-from serbian import SR, SR_COUNTS, SR_PLURAL, to_latin  # noqa: E402
-from serbian_android import ANDROID_ONLY  # noqa: E402
-
-XCSTRINGS = os.path.join(ROOT, 'ios/FamilyConnect/Localizable.xcstrings')
-ANDROID_RES = os.path.join(ROOT, 'android/app/src/main/res')
-
-# Serbian's CLDR plural categories, in the order this file has always written
-# them (Xcode's own are alphabetical; both survive the round-trip).
-ORDER = ['one', 'few', 'other']
-
-# The poll counts, whose Serbian lives in SR_COUNTS as one template per
-# category. Each entry says how to render that template for one platform.
-#
-# Apple: a count that is the ONLY argument is a plural variation; a count that
-# shares the string with another argument has to be an explicit substitution,
-# or xcstringstool cannot tell which argument the rule reads and says so.
-APPLE_COUNTS = [
-    # catalogue key, SR_COUNTS entry, the format the substitution sits in
-    # (None for a plain plural variation), argNum, placeholders
-    ('%lld voted', 'votes', None, None, {'n': '%lld'}),
-    ('%lld of %lld voted', 'votes_of', '%#@arg1@', 1,
-     {'n': '%arg', 'total': '%2$lld'}),
-    ('%@. %lld votes', 'votes', '%1$@. %#@arg2@', 2, {'n': '%arg'}),
-    ('%lld new messages', 'new_messages', None, None, {'n': '%lld'}),
-    ('%lld unread', 'unread', None, None, {'n': '%lld'}),
+# Where a string keeps its languages side by side, as {"sr": …, "sr-Latn": …}.
+CATALOGUES = [
+    'ios/FamilyConnect/Localizable.xcstrings',
+    'ios/FamilyConnect/AppShortcuts.xcstrings',
+    'ios/FamilyConnect/InfoPlist.xcstrings',
+    'web/i18n/web.json',
+    'win/i18n/win.json',
+    'linux/i18n/linux.json',
+    'server/i18n/push.json',
 ]
 
-# Android: <plurals>, and the quantity is always the first argument.
-ANDROID_COUNTS = {
-    's_voted_total': ('votes', {'n': '%1$d'}),
-    's_voted_of_family': ('votes_of', {'n': '%1$d', 'total': '%2$d'}),
-    's_n_new_messages': ('new_messages', {'n': '%1$d'}),
-    's_use_at_least_characters': ('characters', {'n': '%1$d'}),
+# Android keeps a file per language instead, and the Latin one is the Cyrillic
+# one transliterated whole — but for these two lines, which name the language.
+ANDROID = 'android/app/src/main/res/values-sr/strings.xml'
+ANDROID_LATIN = 'android/app/src/main/res/values-b+sr+Latn/strings.xml'
+ANDROID_LINES = [
+    ('<!-- sr. Informal register — see values/strings.xml. -->',
+     '<!-- sr-Latn. Informal register — see values/strings.xml.'
+     ' Transliterated from values-sr, never translated separately. -->'),
+    ('<string name="push_language">sr</string>',
+     '<string name="push_language">sr-Latn</string>'),
+]
+
+# Serbian Cyrillic → Latin. A true 1:1 mapping, which is the whole reason the
+# Latin set can be generated rather than translated a second time. Latin
+# characters (product names like "Family Connect", "Mac") pass through
+# untouched.
+TRANSLIT = {
+    'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'ђ': 'đ', 'е': 'e', 'ж': 'ž',
+    'з': 'z', 'и': 'i', 'ј': 'j', 'к': 'k', 'л': 'l', 'љ': 'lj', 'м': 'm', 'н': 'n',
+    'њ': 'nj', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'ћ': 'ć', 'у': 'u',
+    'ф': 'f', 'х': 'h', 'ц': 'c', 'ч': 'č', 'џ': 'dž', 'ш': 'š',
 }
 
-
-def rendered(entry, placeholders):
-    """SR_COUNTS[entry] with the placeholders filled in, category by category."""
-    return [(c, SR_COUNTS[entry][c].format(**placeholders)) for c in ORDER]
+CYRILLIC = re.compile('[\u0400-\u04ff]')
 
 
-# ---------------------------------------------------------------- xcstrings
+def to_latin(text):
+    out = []
+    for i, ch in enumerate(text):
+        lower = ch.lower()
+        if lower not in TRANSLIT:
+            out.append(ch)
+            continue
+        latin = TRANSLIT[lower]
+        if ch == lower:
+            out.append(latin)
+            continue
+        # An upper-case digraph is "Lj" normally and "LJ" only inside a run of
+        # capitals — a sentence-case string must not shout.
+        next_ch = text[i + 1:i + 2]
+        if len(latin) > 1 and next_ch.isupper():
+            out.append(latin.upper())
+        else:
+            out.append(latin[0].upper() + latin[1:])
+    return ''.join(out)
 
-def dump(obj, indent=0):
-    """Xcode's String Catalog style, verified byte-identical on a round-trip."""
+
+def foreign(text):
+    """The Cyrillic letters Serbian does not have (a Russian "й", say), which
+    would otherwise go out as Cyrillic in the middle of a Latin word."""
+    return sorted(set(CYRILLIC.findall(to_latin(text))))
+
+
+def latin_of(value):
+    """A string's `sr` in Latin, whatever its shape: a sentence, a plural, a
+    substitution. Everything around the words (a state, a format specifier, a
+    plural category) is ASCII already and comes through as it is."""
+    if isinstance(value, dict):
+        return {k: latin_of(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [latin_of(v) for v in value]
+    return to_latin(value) if isinstance(value, str) else value
+
+
+# --------------------------------------------------------------- catalogues
+
+def xcode(obj, indent=0):
+    """Xcode's String Catalog style, which is not quite anybody else's JSON."""
     pad = '  ' * indent
     inner = '  ' * (indent + 1)
     if isinstance(obj, dict):
@@ -83,150 +110,117 @@ def dump(obj, indent=0):
             # Xcode writes an empty object with a blank line inside it.
             return '{\n\n' + pad + '}'
         return ('{\n' + ',\n'.join(
-            inner + json.dumps(k, ensure_ascii=False) + ' : ' + dump(v, indent + 1)
+            inner + json.dumps(k, ensure_ascii=False) + ' : ' + xcode(v, indent + 1)
             for k, v in obj.items()) + '\n' + pad + '}')
     return json.dumps(obj, ensure_ascii=False)
 
 
-def unit(value):
-    return collections.OrderedDict([
-        ('stringUnit', collections.OrderedDict(
-            [('state', 'translated'), ('value', value)]))])
+def serialized(name, data):
+    if name.endswith('.xcstrings'):
+        return xcode(data)
+    return json.dumps(data, ensure_ascii=False, indent=2) + '\n'
 
 
-def plural(pairs):
-    return collections.OrderedDict([('variations', collections.OrderedDict([
-        ('plural', collections.OrderedDict(
-            (c, collections.OrderedDict([('stringUnit', collections.OrderedDict(
-                [('state', 'translated'), ('value', v)]))]))
-            for c, v in pairs))]))])
+def derive(node, key, owed, errors):
+    """`node` with every `sr-Latn` made from the `sr` beside it. The string each
+    one belongs to goes on `owed` when its Latin was not that already."""
+    if not isinstance(node, dict):
+        return node
+    if 'sr' not in node:
+        if 'sr-Latn' in node:
+            errors.append('%r has Serbian Latin and no Cyrillic to write it from' % key)
+        # The languages of a string sit under its key, in "localizations" in a
+        # String Catalog and directly in the other four.
+        return {k: derive(v, key if k == 'localizations' else k, owed, errors)
+                for k, v in node.items()}
+    letters = foreign(json.dumps(node['sr'], ensure_ascii=False))
+    if letters:
+        errors.append('%r has letters Serbian does not: %s' % (key, ' '.join(letters)))
+    latin = latin_of(node['sr'])
+    if node.get('sr-Latn') != latin:
+        owed.append(key)
+    out = {}
+    for lang, value in node.items():
+        if lang == 'sr-Latn':
+            continue
+        out[lang] = value
+        if lang == 'sr':
+            out['sr-Latn'] = latin  # languages are in alphabetical order
+    return out
 
 
-def substitution(fmt, arg_num, pairs):
-    """A plural on an argument that is not the string's only one.
-
-    Xcode's shape: the unit keeps a `%#@argN@` token and the variations live
-    under a substitution that names the argument explicitly.
-    """
-    return collections.OrderedDict([
-        ('stringUnit', collections.OrderedDict(
-            [('state', 'translated'), ('value', fmt)])),
-        ('substitutions', collections.OrderedDict([
-            ('arg%d' % arg_num, collections.OrderedDict([
-                ('argNum', arg_num),
-                ('formatSpecifier', 'lld'),
-                ('variations', plural(pairs)['variations']),
-            ]))])),
-    ])
-
-
-def put(entry, lang, value):
-    locs = entry.setdefault('localizations', collections.OrderedDict())
-    locs[lang] = value
-    entry['localizations'] = collections.OrderedDict(sorted(locs.items()))
-
-
-def write_apple():
-    original = io.open(XCSTRINGS, encoding='utf-8').read()
-    d = json.loads(original, object_pairs_hook=collections.OrderedDict)
-    assert dump(d) == original, 'xcstrings serializer is not lossless — fix it before writing'
-
-    for english, cyrillic in SR.items():
-        entry = d['strings'][english]
-        put(entry, 'sr', unit(cyrillic))
-        put(entry, 'sr-Latn', unit(to_latin(cyrillic)))
-
-    # Serbian's CLDR plural categories are one/few/other.
-    members = d['strings']['%lld members']
-    put(members, 'sr', plural([(c, SR_PLURAL[c]) for c in ORDER]))
-    put(members, 'sr-Latn', plural([(c, to_latin(SR_PLURAL[c])) for c in ORDER]))
-
-    for key, name, fmt, arg_num, holes in APPLE_COUNTS:
-        entry = d['strings'][key]
-        pairs = rendered(name, holes)
-        latin = [(c, to_latin(v)) for c, v in pairs]
-        if fmt is None:
-            put(entry, 'sr', plural(pairs))
-            put(entry, 'sr-Latn', plural(latin))
+def catalogue(name, checking):
+    path = ROOT / name
+    original = path.read_text(encoding='utf-8')
+    data = json.loads(original)
+    owed, errors = [], []
+    derived = derive(data, name, owed, errors)
+    if owed and not errors and not checking:
+        # A run that changes one string must not reformat five thousand lines.
+        if serialized(name, data) != original:
+            errors.append('the file is not in the style this script writes; '
+                          'restore its formatting first')
         else:
-            put(entry, 'sr', substitution(fmt, arg_num, pairs))
-            put(entry, 'sr-Latn', substitution(fmt, arg_num, latin))
-
-    io.open(XCSTRINGS, 'w', encoding='utf-8').write(dump(d))
-    json.loads(io.open(XCSTRINGS, encoding='utf-8').read())
-    print('ios: %d strings + %d plurals in sr and sr-Latn'
-          % (len(SR), 1 + len(APPLE_COUNTS)))
+            write(path, serialized(name, derived))
+    return ['%r' % key for key in owed], errors
 
 
 # ------------------------------------------------------------------ android
 
-def unescape(value):
-    return (value.replace("\\'", "'").replace('&amp;', '&')
-                 .replace('&lt;', '<').replace('&gt;', '>'))
+def android(checking):
+    cyrillic = (ROOT / ANDROID).read_text(encoding='utf-8')
+    path = ROOT / ANDROID_LATIN
+    errors = []
+    letters = foreign(cyrillic)
+    if letters:
+        errors.append('values-sr has letters Serbian does not: %s' % ' '.join(letters))
+    latin = to_latin(cyrillic)
+    for line, replacement in ANDROID_LINES:
+        if latin.count(line) != 1:
+            errors.append('values-sr should have this exactly once: %s' % line)
+        latin = latin.replace(line, replacement)
+    current = path.read_text(encoding='utf-8')
+    owed = [line for line in difflib.unified_diff(
+        current.splitlines(), latin.splitlines(), lineterm='', n=0)
+        if re.match(r'[-+](?![-+]{2} )', line)]
+    if latin != current and not owed:
+        owed = ['the line endings at the end of the file']
+    if owed and not errors and not checking:
+        write(path, latin)
+    return owed, errors
 
 
-def escape(value):
-    """Android eats a bare apostrophe and reads & < > as markup."""
-    return (value.replace('&', '&amp;').replace('<', '&lt;')
-                 .replace('>', '&gt;').replace("'", "\\'"))
+def write(path, text):
+    with path.open('w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
 
 
-def write_android():
-    src = io.open(os.path.join(ANDROID_RES, 'values/strings.xml'), encoding='utf-8').read()
-    rows = re.findall(r'<string name="([^"]+)"([^>]*)>(.*?)</string>', src, re.S)
-    todo = [(n, v) for n, a, v in rows if 'translatable="false"' not in a]
+def main():
+    arguments = sys.argv[1:]
+    if arguments not in ([], ['--check']):
+        raise SystemExit('usage: regenerate_serbian.py [--check]')
+    checking = bool(arguments)
+    results = [(name, catalogue(name, checking)) for name in CATALOGUES]
+    results.append((ANDROID_LATIN, android(checking)))
 
-    # A <plurals> is a different resource type, so the scan above cannot see
-    # one — and a plural nobody rendered would be a missing translation, which
-    # fails the Android build. Fail here instead, where the fix is obvious.
-    quantities = re.findall(r'<plurals name="([^"]+)"', src)
-    unknown = [n for n in quantities if n not in ANDROID_COUNTS]
-    if unknown:
-        raise SystemExit('no Serbian plural for %s — add it to ANDROID_COUNTS '
-                         'and SR_COUNTS' % ', '.join(unknown))
-
-    # Anything Android words the same as iOS reuses the iOS translation —
-    # the two platforms must not say the same sentence differently.
-    by_english = {k.lower(): v for k, v in SR.items()}
-    resolved = []
-    for name, raw in todo:
-        english = unescape(raw)
-        if name in ANDROID_ONLY:
-            resolved.append((name, ANDROID_ONLY[name]))
-        elif english in SR:
-            resolved.append((name, SR[english]))
-        elif english.lower() in by_english:
-            resolved.append((name, by_english[english.lower()]))
-        else:
-            raise SystemExit('no Serbian for %s = %r — add it to serbian_android.py'
-                             % (name, english))
-
-    header = ('<?xml version="1.0" encoding="utf-8"?>\n'
-              '<!-- %s. Informal register — see values/strings.xml.%s -->\n'
-              '<resources>\n')
-    for folder, label, note, convert in (
-        ('values-sr', 'sr', '', lambda s: s),
-        ('values-b+sr+Latn', 'sr-Latn',
-         ' Transliterated from values-sr, never translated separately.', to_latin),
-    ):
-        path = os.path.join(ANDROID_RES, folder)
-        os.makedirs(path, exist_ok=True)
-        body = header % (label, note)
-        for name, value in resolved:
-            body += '    <string name="%s">%s</string>\n' % (name, escape(convert(value)))
-        for name in quantities:
-            entry, holes = ANDROID_COUNTS[name]
-            body += '    <plurals name="%s">\n' % name
-            for category, value in rendered(entry, holes):
-                body += '        <item quantity="%s">%s</item>\n' % (
-                    category, escape(convert(value)))
-            body += '    </plurals>\n'
-        body += '</resources>\n'
-        io.open(os.path.join(path, 'strings.xml'), 'w', encoding='utf-8').write(body)
-        print('android: %d strings + %d plurals in %s'
-              % (len(resolved), len(quantities), folder))
+    failed = False
+    for name, (owed, errors) in results:
+        for error in errors:
+            print('%s: %s' % (name, error))
+        if owed:
+            print('%s: %s' % (name, 'Latin is not what the Cyrillic says:' if checking or errors
+                              else 'wrote the Latin of:'))
+            for line in owed:
+                print('    ' + line)
+        failed = failed or bool(errors) or (checking and bool(owed))
+    if failed:
+        print('Serbian Latin is owed. Edit the Cyrillic (sr) if it is wrong, then run '
+              'python3 tools/i18n/regenerate_serbian.py' if checking
+              else 'The files named above with an error were not written.')
+        return 1
+    print('Serbian Latin matches the Cyrillic in %d files.' % len(results))
+    return 0
 
 
 if __name__ == '__main__':
-    write_apple()
-    write_android()
+    sys.exit(main())
