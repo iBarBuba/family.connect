@@ -439,6 +439,8 @@ fn dummy_hash() -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::task::Poll;
+
     use super::*;
 
     /// `mine` is home, a membership is itself, and everything else — a
@@ -525,52 +527,61 @@ mod tests {
     /// `let _ = hash_permit()` compiles, acquires, and drops the permit on
     /// the same line — so every hash still passes through the semaphore
     /// and 512 of them still run at once. The bound reads as present and
-    /// is worth nothing, which is the failure this pins.
+    /// is worth nothing, which is the failure this pins, for both functions
+    /// that hash.
     ///
-    /// Timing, but against a baseline measured on the same machine in the
-    /// same build, so the assertion is "three hashes through one slot take
-    /// materially longer than one" rather than any absolute number. argon2
-    /// runs on the blocking pool, so an unheld permit really does let them
-    /// overlap even on a current-thread runtime.
-    #[tokio::test]
-    async fn the_permit_is_held_for_the_whole_hash_not_just_taken() {
-        let _serialized = SEMAPHORE_TESTS.lock().await;
+    /// No clock: "three hashes through one slot take longer than one" failed
+    /// on a busy CI machine, where the one was the slow one (#205). Instead
+    /// the runtime has a single blocking thread and the test keeps it busy,
+    /// so a hash can start but cannot finish while its slot is looked at.
+    #[test]
+    fn the_permit_is_held_for_the_whole_hash_not_just_taken() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .build()
+            .expect("the runtime builds");
+        runtime.block_on(async {
+            let _serialized = SEMAPHORE_TESTS.lock().await;
+            assert_holds_its_slot("hashing", hash_password("guess".to_string())).await;
+            assert_holds_its_slot(
+                "verification",
+                verify_login_password(None, "guess".to_string()),
+            )
+            .await;
+        });
+    }
+
+    /// Runs `work` up to the hash itself, which waits for the one blocking
+    /// thread, and checks that a slot is taken; then lets it finish and
+    /// checks that the slot is free again.
+    async fn assert_holds_its_slot<T>(what: &str, work: impl Future<Output = Result<T, ApiError>>) {
         let slots = hash_slots();
-        let total = slots.available_permits();
+        let before = slots.available_permits();
 
-        let start = std::time::Instant::now();
-        hash_password("correct horse battery".to_string())
-            .await
-            .expect("hashing succeeds");
-        let one = start.elapsed();
+        // Keeps the thread until `release` is dropped, also by a failed
+        // assertion: the runtime waits for it when it shuts down.
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        tokio::task::spawn_blocking(move || released.recv());
 
-        // Leave exactly one slot, so three hashes must go through it in
-        // single file.
-        let held = slots
-            .acquire_many((total - 1) as u32)
-            .await
-            .expect("the semaphore is open");
-
-        let start = std::time::Instant::now();
-        let mut running = Vec::new();
-        for _ in 0..3 {
-            running.push(tokio::spawn(hash_password(
-                "correct horse battery".to_string(),
-            )));
-        }
-        for handle in running {
-            handle
-                .await
-                .expect("the task did not panic")
-                .expect("hashing succeeds");
-        }
-        let three = start.elapsed();
-        drop(held);
-
+        let mut work = std::pin::pin!(work);
+        let first = std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await;
         assert!(
-            three > one * 2,
-            "three hashes through one slot took {three:?}, barely more than one ({one:?}) \
-             — the permit is not held across the hash, so the bound is decorative"
+            first.is_pending(),
+            "{what} finished while the blocking thread was busy: this test no longer sees it run"
+        );
+        assert_eq!(
+            slots.available_permits(),
+            before - 1,
+            "{what} is under way and holds no slot: the permit is not held \
+             across the hash, so the bound is decorative"
+        );
+
+        drop(release);
+        assert!(work.await.is_ok(), "{what} succeeds");
+        assert_eq!(
+            slots.available_permits(),
+            before,
+            "{what} is done and its slot is not free"
         );
     }
 
