@@ -35,6 +35,32 @@ enum PhotoClipboard {
         return await stillImageType(data, rejectAnimated: false) == nil ? .unavailable : .available
     }
 
+    static func availability(id: Int64, in store: AttachmentStore) async -> Availability {
+        // `AttachmentStore` intentionally publishes no change for an
+        // unsettled transport failure. Wait for its existing request to end
+        // so this selected-photo task can show Unavailable without making
+        // `finish` redraw every viewer and restart the fetch while offline.
+        while !Task.isCancelled {
+            if store.isFetching(id: id, preview: false) {
+                do {
+                    try await Task.sleep(for: .milliseconds(50))
+                } catch {
+                    return .checking
+                }
+                continue
+            }
+
+            let data = await store.cachedBytes(id: id)
+            guard !Task.isCancelled else { return .checking }
+            // A successful fetch can finish between the first status check
+            // and the disk read. Recheck before deciding that the cache is
+            // empty so the next iteration sees the completed bytes.
+            if store.isFetching(id: id, preview: false) { continue }
+            return await availability(of: data)
+        }
+        return .checking
+    }
+
     @concurrent
     private static func stillImageType(_ data: Data, rejectAnimated: Bool = true) async -> String? {
         // The cache uses .jpg for every format. Check the bytes and reject a
@@ -142,9 +168,7 @@ struct PhotoCopyControl: View {
             }
         }
         .task(id: key) {
-            let data = await store.cachedBytes(id: key.attachmentID)
-            let isFetching = store.isFetching(id: key.attachmentID, preview: false)
-            let result = await PhotoClipboard.availability(of: data, isFetching: isFetching)
+            let result = await PhotoClipboard.availability(id: key.attachmentID, in: store)
             guard !Task.isCancelled else { return }
             checkedAvailability = CheckedAvailability(key: key, value: result)
         }

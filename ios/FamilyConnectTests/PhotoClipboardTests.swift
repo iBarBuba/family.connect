@@ -126,6 +126,20 @@ struct PhotoClipboardTests {
         #expect(await PhotoClipboard.availability(of: nil, isFetching: false) == .unavailable)
     }
 
+    @Test func failedFullImageFetchBecomesUnavailableWithoutRetrying() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let version = fixture.store.version(id: 1)
+
+        #expect(fixture.store.image(id: 1, preview: false) == nil)
+        #expect(await PhotoClipboard.availability(id: 1, in: fixture.store) == .unavailable)
+        #expect(!fixture.store.isFetching(id: 1, preview: false))
+        #expect(fixture.store.version(id: 1) == version,
+                "an unsettled failure must not bump the observable cache version")
+        #expect(fixture.requestCount == 2,
+                "the API client retries one transient 503, but availability must not start another fetch")
+    }
+
     private func alphaImage(width: Int, height: Int) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
