@@ -2059,11 +2059,8 @@ struct MacConversationView: View {
                 .font(.body)
                 // The backstop for the door this side does not own: a
                 // text paste into the focused field is handled by the
-                // field editor, and intercepting it would mean an
-                // NSViewRepresentable composer or a
-                // CommandGroup(replacing: .pasteboard) that then owes
-                // the whole text branch. The draft it leaves behind can
-                // always be seen, so the protocol's 4000-character
+                // field editor. The draft it leaves behind can always be
+                // seen, so the protocol's 4000-character
                 // ceiling is applied here for those, with the same
                 // sentence the paste doors use.
                 .onChange(of: draft) { _, updated in
@@ -2074,6 +2071,11 @@ struct MacConversationView: View {
                 }
                 .lineLimit(1...8)
                 .focused($composerFocused)
+                .background {
+                    if composerFocused {
+                        MacFocusedComposerImagePaste(paste: pasteFromClipboard)
+                    }
+                }
                 // Return is the slot on rows 2 to 5 only — Send or Save
                 // here — and never a microphone: Return in an empty field
                 // records nothing (#79, S1.3, S8.3).
