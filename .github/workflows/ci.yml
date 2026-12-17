@@ -431,6 +431,10 @@ jobs:
       # Every literal the Apple apps show is in the catalogue, in all nine localisations.
       - name: iOS and macOS
         run: python3 ios/scripts/check-strings.py
+      # Serbian Latin is transliterated from the Cyrillic beside it, in every client's strings and in
+      # Android's values-sr. Before the steps below, which build their tables from both (issue #201).
+      - name: Serbian Latin
+        run: python3 tools/i18n/regenerate_serbian.py --check
       # The Windows tables match the catalogue and win.json, and nothing is English-only that
       # win.json does not name (CatalogueTests holds that list empty since #82).
       - name: Windows
