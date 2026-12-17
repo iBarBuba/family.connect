@@ -136,6 +136,19 @@ pub struct PatchFamilyRequest {
     /// no "unset" for a null to mean; a client clears with `[]`.
     #[serde(default, deserialize_with = "present_option")]
     pub greeting_places: Option<Option<Vec<String>>>,
+    /// The owner's instructions to the family's assistant (protocol.md,
+    /// "The family's own assistant"). Replaces what is stored: absent leaves
+    /// it alone, `""` clears it, and `null` is refused — the double option
+    /// again, for `greeting_places`'s reason.
+    #[serde(default, deserialize_with = "present_option")]
+    pub ai_instructions: Option<Option<String>>,
+    /// The eighth switch, of `ai_lookups`'s shape: bound to no neighbour —
+    /// whether the family's facts are sent at all.
+    #[serde(default)]
+    pub ai_facts: Option<bool>,
+    /// `"owner"` or `"members"`: who may add facts.
+    #[serde(default)]
+    pub ai_facts_editors: Option<String>,
 }
 
 /// The most places a family's greeting mentions the weather for.
@@ -256,6 +269,9 @@ struct FamilyRecord {
     ai_transcripts: bool,
     ai_lookups: bool,
     greeting_places: Vec<String>,
+    ai_instructions: String,
+    ai_facts: bool,
+    ai_facts_editors: String,
     owner_user_id: i64,
     created_at: OffsetDateTime,
     plan: String,
@@ -263,8 +279,9 @@ struct FamilyRecord {
 }
 
 impl FamilyRecord {
-    /// The name, the code and the places are sealed under the family's key
-    /// (#59); the rest is what the server routes and enforces, in the clear.
+    /// The name, the code, the places and the instructions are sealed under
+    /// the family's key (#59); the rest is what the server routes and
+    /// enforces, in the clear.
     fn from_row(row: &PgRow, keys: &Keyring) -> Result<Self, KeyError> {
         Ok(Self {
             id: row.get("id"),
@@ -281,6 +298,9 @@ impl FamilyRecord {
             ai_transcripts: row.get("ai_transcripts"),
             ai_lookups: row.get("ai_lookups"),
             greeting_places: row.json(keys, "greeting_places")?,
+            ai_instructions: row.text_opt(keys, "ai_instructions")?.unwrap_or_default(),
+            ai_facts: row.get("ai_facts"),
+            ai_facts_editors: row.get("ai_facts_editors"),
             owner_user_id: row.get("owner_user_id"),
             created_at: row.get("created_at"),
             plan: row.get("plan"),
@@ -344,6 +364,15 @@ impl FamilyRecord {
             // sends to the weather provider. Every member gets to know what
             // leaves; only the owner can change it.
             greeting_places: self.greeting_places.clone(),
+            // Not owner-gated either: they shape every answer a member
+            // gets, and the assistant would repeat them to anyone who asked
+            // (protocol.md, "The family's own assistant").
+            ai_instructions: self.ai_instructions.clone(),
+            // Not owner-gated either: whether the facts leave, and who may
+            // add them. Every member gets to know both; only the owner can
+            // change them.
+            ai_facts: self.ai_facts,
+            ai_facts_editors: self.ai_facts_editors.clone(),
             // Not owner-gated either: every member sees the deadline, and
             // the ceiling bounds what the family is (protocol.md, "Paid
             // families").
@@ -356,7 +385,8 @@ impl FamilyRecord {
 
 const SELECT_FAMILY: &str = "SELECT id, name, invite_code, join_policy, language, max_members,
                              ai_history, ai_vision, ai_history_photos, ai_greeting, ai_faces,
-                             ai_transcripts, ai_lookups, greeting_places, owner_user_id,
+                             ai_transcripts, ai_lookups, greeting_places, ai_instructions,
+                             ai_facts, ai_facts_editors, owner_user_id,
                              created_at, plan, unpaid_since
                              FROM families";
 
@@ -844,8 +874,8 @@ pub async fn create_family(
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              RETURNING id, name, invite_code, join_policy, language, max_members, ai_history,
                        ai_vision, ai_history_photos, ai_greeting, ai_faces, ai_transcripts,
-                       ai_lookups, greeting_places, owner_user_id, created_at, plan,
-                       unpaid_since",
+                       ai_lookups, greeting_places, ai_instructions, ai_facts,
+                       ai_facts_editors, owner_user_id, created_at, plan, unpaid_since",
         )
         .bind(key.seal_str(&name))
         .bind(key.seal_str(&invite_code))
@@ -1307,6 +1337,14 @@ pub async fn my_family(
             // recording into text. Whether a member may ask for a given
             // recording is decided per request, not here.
             "transcribe": state.cfg.ai.transcribe_usable(),
+            // The two halves of the family's own assistant (protocol.md,
+            // "The family's own assistant"): its owner's instructions,
+            // which every server with an assistant takes, and the facts,
+            // which need an embeddings deployment. Both ALWAYS present, so
+            // a client tells "this server cannot" from "this server predates
+            // it" by the key alone.
+            "instructions": true,
+            "facts": state.cfg.ai.facts_usable(),
         });
         // The sources the assistant may look things up in, by the names a
         // client shows on the consent screen (protocol.md, "Looking things
@@ -1452,19 +1490,38 @@ pub async fn patch_family(
         }
         Some(Some(requested)) => Some(validate_greeting_places(requested)?),
     };
+    // The instructions: `null` refused, `""` (or only whitespace) clears.
+    let ai_instructions = match &req.ai_instructions {
+        None => None,
+        Some(None) => {
+            return Err(ApiError::validation(
+                "ai_instructions must be a string; send \"\" to clear it",
+            ));
+        }
+        Some(Some(requested)) => Some(crate::family_assistant::validate_instructions(requested)?),
+    };
+    let ai_facts_editors = match req.ai_facts_editors.as_deref() {
+        None => None,
+        Some(editors @ (Family::FACTS_EDITORS_OWNER | Family::FACTS_EDITORS_MEMBERS)) => {
+            Some(editors.to_string())
+        }
+        Some(_) => {
+            return Err(ApiError::validation(
+                "ai_facts_editors must be \"owner\" or \"members\"",
+            ));
+        }
+    };
 
     let family = require_owner(&state, &auth).await?;
     // The places are sealed under the family's key (#59), as a JSON list.
-    let greeting_places = match greeting_places {
-        Some(places) => Some(
-            state
-                .keys
-                .key(&state.pool, Owner::Family(family.id))
-                .await?
-                .seal_json(&places),
-        ),
-        None => None,
-    };
+    let family_key = state
+        .keys
+        .key(&state.pool, Owner::Family(family.id))
+        .await?;
+    let greeting_places = greeting_places.map(|places| family_key.seal_json(&places));
+    // The instructions too (#59). Cleared is NULL rather than a sealed "":
+    // "none" is what every family had before them.
+    let ai_instructions = ai_instructions.map(|text| family_key.seal_opt(text.as_deref()));
     // The third switch may only be on while `ai_vision` is, judged against
     // what `ai_vision` WILL be once this same request has applied: turning
     // both on at once is fine, turning `ai_vision` off and this on is not,
@@ -1518,12 +1575,15 @@ pub async fn patch_family(
              ai_transcripts = COALESCE($12, ai_transcripts),
              ai_lookups = COALESCE($13, ai_lookups),
              greeting_places = COALESCE($14, greeting_places),
+             ai_instructions = CASE WHEN $15 THEN $16 ELSE ai_instructions END,
+             ai_facts = COALESCE($17, ai_facts),
+             ai_facts_editors = COALESCE($18, ai_facts_editors),
              max_members = CASE WHEN $6 THEN $7 ELSE max_members END
          WHERE id = $1
          RETURNING id, name, invite_code, join_policy, language, max_members, ai_history,
                    ai_vision, ai_history_photos, ai_greeting, ai_faces, ai_transcripts,
-                   ai_lookups, greeting_places, owner_user_id, created_at, plan,
-                   unpaid_since",
+                   ai_lookups, greeting_places, ai_instructions, ai_facts,
+                   ai_facts_editors, owner_user_id, created_at, plan, unpaid_since",
     )
     .bind(family.id)
     .bind(join_policy)
@@ -1539,12 +1599,27 @@ pub async fn patch_family(
     .bind(req.ai_transcripts)
     .bind(req.ai_lookups)
     .bind(greeting_places)
+    .bind(ai_instructions.is_some())
+    .bind(ai_instructions.flatten())
+    .bind(req.ai_facts)
+    .bind(ai_facts_editors)
     .fetch_one(&state.pool)
     .await?;
-    let family = FamilyRecord::from_row(&row, &state.keys)?;
+    let updated = FamilyRecord::from_row(&row, &state.keys)?;
+    // The facts saved while `ai_facts` was off are embedded now that it is
+    // on — in the background, so the owner's settings screen does not wait
+    // on a provider, and before the questions that will need them
+    // (protocol.md, "The family's own assistant").
+    if updated.ai_facts && !family.ai_facts {
+        tokio::spawn(crate::family_assistant::embed_pending(
+            state.clone(),
+            updated.id,
+            auth.user_id,
+        ));
+    }
     Ok((
         StatusCode::OK,
-        Json(json!({"family": family.to_api(&state.cfg, true)})),
+        Json(json!({"family": updated.to_api(&state.cfg, true)})),
     )
         .into_response())
 }

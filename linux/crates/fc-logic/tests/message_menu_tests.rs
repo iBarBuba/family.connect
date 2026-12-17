@@ -1,9 +1,9 @@
 //! `MessageMenuTests`: a message's context menu (the approved design of 2026-10-05) — a voice or
 //! video message offers what does something for a recording — reactions, Reply, Show text, Playback
-//! speed, Save…, Open Full Screen — and never Copy, Edit or anything about text it does not have;
-//! every other message's menu is exactly what it was.
+//! speed, Save…, Open Full Screen — and never Copy, Edit or anything about text it does not have.
+//! Every other message's menu ends with what its attachments offer (#186): Open file, Save….
 
-use fc_core::protocol::{ApiError, AttachmentDto, MessageDto, error_codes};
+use fc_core::protocol::{ApiError, AttachmentDto, CallRecordDto, MessageDto, error_codes};
 use fc_logic::message_menu::{self, MessageAction, RecordingKind, TextItem};
 use fc_logic::transcripts::{TranscriptLook, TranscriptPhase, transcript_rules};
 
@@ -45,6 +45,26 @@ fn photo() -> AttachmentDto {
     }
 }
 
+/// `new AttachmentDto(60, "file", "application/pdf", 2000, Name: "Invoice.pdf")`.
+fn pdf() -> AttachmentDto {
+    AttachmentDto {
+        mime: Some("application/pdf".to_string()),
+        size: Some(2000),
+        name: Some("Invoice.pdf".to_string()),
+        ..AttachmentDto::new(60, "file")
+    }
+}
+
+/// `new AttachmentDto(70, "location", "application/json", Latitude: 51.5, Longitude: -0.1)`.
+fn place() -> AttachmentDto {
+    AttachmentDto {
+        mime: Some("application/json".to_string()),
+        latitude: Some(51.5),
+        longitude: Some(-0.1),
+        ..AttachmentDto::new(70, "location")
+    }
+}
+
 /// `new MessageDto(1, 42, 7, null, body, "2026-10-05T10:00:00Z", ThreadRootId: root, Attachments:
 /// media)`.
 fn message(body: &str, root: Option<i64>, media: Vec<AttachmentDto>) -> MessageDto {
@@ -61,17 +81,23 @@ fn a_voice_message_has_nothing_to_copy_or_edit() {
     assert_eq!(Some(RecordingKind::Voice), message_menu::recording(&note));
     assert_eq!(
         vec![React, Reply, ShowText, PlaybackSpeed, Save],
-        message_menu::actions(&note, true, false, true)
+        message_menu::actions(&note, true, false, true, false)
     );
     assert_eq!(
         vec![React, Reply, PlaybackSpeed, Save],
-        message_menu::actions(&note, false, false, false)
+        message_menu::actions(&note, false, false, false, false)
     );
     // In a chain: the thread straight after Reply — the order iOS, the Mac, Android and the web
     // draw.
     assert_eq!(
         vec![React, Reply, ViewThread, ShowText, PlaybackSpeed, Save],
-        message_menu::actions(&message("", Some(3), vec![voice()]), false, false, true)
+        message_menu::actions(
+            &message("", Some(3), vec![voice()]),
+            false,
+            false,
+            true,
+            false
+        )
     );
 }
 
@@ -81,9 +107,9 @@ fn a_video_message_opens_full_screen_and_has_no_speed() {
     assert_eq!(Some(RecordingKind::Round), message_menu::recording(&round));
     assert_eq!(
         vec![React, Reply, ViewThread, ShowText, Save, OpenFullScreen],
-        message_menu::actions(&round, false, false, true)
+        message_menu::actions(&round, false, false, true, false)
     );
-    assert!(!message_menu::actions(&round, false, true, true).contains(&ViewThread));
+    assert!(!message_menu::actions(&round, false, true, true, false).contains(&ViewThread));
 }
 
 /// Words make it a message with words: a sound with a caption, two sounds, a sound beside a photo —
@@ -113,25 +139,84 @@ fn any_other_message_keeps_its_menu() {
         message_menu::recording(&message("", None, vec![flat]))
     );
     assert_eq!(
-        vec![Reply, React, Copy, Edit],
+        vec![Reply, React, Copy, Edit, Save],
         message_menu::actions(
             &message("Listen to this", None, vec![voice()]),
             true,
             false,
-            true
+            true,
+            false
         )
     );
     assert_eq!(
         vec![Reply, React, Copy, ViewThread, Edit],
-        message_menu::actions(&message("hi", Some(3), vec![]), true, false, false)
+        message_menu::actions(&message("hi", Some(3), vec![]), true, false, false, false)
     );
     assert_eq!(
         vec![Reply, React, Copy],
-        message_menu::actions(&message("hi", Some(3), vec![]), true, true, false)
+        message_menu::actions(&message("hi", Some(3), vec![]), true, true, false, false)
     );
     assert_eq!(
+        vec![Reply, React, Save],
+        message_menu::actions(
+            &message("", None, vec![photo()]),
+            false,
+            false,
+            false,
+            false
+        )
+    );
+}
+
+// ---- what the attachments offer (#186) -----------------------------------------------------------
+
+/// A file opens from its menu as from its row's button, and saves like everything with bytes.
+#[test]
+fn a_file_opens_and_saves() {
+    assert_eq!(
+        vec![Reply, React, OpenFile, Save],
+        message_menu::actions(&message("", None, vec![pdf()]), false, false, false, false)
+    );
+}
+
+/// A location has no bytes — the server answers 400 for them — so it offers neither.
+#[test]
+fn a_location_offers_no_save_or_open() {
+    assert_eq!(
         vec![Reply, React],
-        message_menu::actions(&message("", None, vec![photo()]), false, false, false)
+        message_menu::actions(
+            &message("", None, vec![place()]),
+            false,
+            false,
+            false,
+            false
+        )
+    );
+    // Beside a photo, the photo's.
+    assert_eq!(
+        vec![Reply, React, Save],
+        message_menu::actions(
+            &message("", None, vec![place(), photo()]),
+            false,
+            false,
+            false,
+            false
+        )
+    );
+}
+
+/// On the thread's panel too: Save… is not the chat's alone, as Edit is.
+#[test]
+fn the_thread_panel_saves_too() {
+    assert_eq!(
+        vec![Reply, React, Copy, OpenFile, Save],
+        message_menu::actions(
+            &message("the bill", Some(3), vec![pdf()]),
+            true,
+            true,
+            false,
+            false
+        )
     );
 }
 
@@ -186,4 +271,50 @@ fn a_failed_ask_is_offered_again_only_where_the_row_offers_try_again() {
         TextItem::Show,
         message_menu::text_item_for(&TranscriptLook::new(TranscriptPhase::Failed, None, None))
     );
+}
+
+/// "Add to Family Facts" follows Copy on a message with words, for a reader who may add one of the
+/// family's facts — in a thread too, where only Edit and View thread are not offered.
+#[test]
+fn a_message_with_words_offers_its_words_as_a_fact_right_after_copy() {
+    let words = message("Mia is allergic to peanuts.", None, vec![]);
+    assert_eq!(
+        message_menu::actions(&words, true, false, false, true),
+        [Reply, React, Copy, AddToFacts, Edit]
+    );
+    assert_eq!(
+        message_menu::actions(&words, false, true, false, true),
+        [Reply, React, Copy, AddToFacts]
+    );
+    // A reader who may not add is not offered it.
+    assert!(!message_menu::actions(&words, true, false, false, false).contains(&AddToFacts));
+    // Words under a photo are words.
+    let captioned = message("Our gate", None, vec![photo()]);
+    assert!(message_menu::actions(&captioned, false, false, false, true).contains(&AddToFacts));
+}
+
+/// Never where there are no words to keep: a voice or video message, a photo alone, a call's record
+/// (whose body is a placeholder), or a body of white space — which Copy still offers.
+#[test]
+fn nothing_without_words_is_offered_as_a_fact() {
+    let note = message("", None, vec![voice()]);
+    assert!(!message_menu::actions(&note, false, false, true, true).contains(&AddToFacts));
+    let round = message("", None, vec![circle()]);
+    assert!(!message_menu::actions(&round, false, false, true, true).contains(&AddToFacts));
+    let photo_only = message("", None, vec![photo()]);
+    assert!(!message_menu::actions(&photo_only, false, false, false, true).contains(&AddToFacts));
+    let call = MessageDto {
+        call: Some(CallRecordDto {
+            outcome: "missed".to_string(),
+            ..CallRecordDto::default()
+        }),
+        ..message("Voice call", None, vec![])
+    };
+    let items = message_menu::actions(&call, false, false, false, true);
+    assert!(!items.contains(&AddToFacts));
+    assert!(!items.contains(&Copy));
+    let blank = message(" \n ", None, vec![]);
+    let items = message_menu::actions(&blank, false, false, false, true);
+    assert!(items.contains(&Copy));
+    assert!(!items.contains(&AddToFacts));
 }

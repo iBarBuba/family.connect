@@ -330,6 +330,16 @@ final class ChatSyncCoordinator {
     /// real UserDefaults. The app never sets it.
     var currentUserIDOverride: Int64?
 
+    /// Test seam: where a counted reaction is written (#135), so tests need
+    /// neither the app's real UserDefaults nor a signed-in account. The app
+    /// never sets it.
+    var reactionUsageOverride: (store: ReactionUsage, account: ReactionRecents.Account)?
+
+    /// Moves each time a reaction is counted (#135). The Mac's "React"
+    /// submenu reads it, so a menu built before the count is rebuilt with
+    /// the new quick row; the number itself means nothing.
+    private(set) var reactionUsageRevision = 0
+
     /// Test seam: `connectionState` is `private(set)` and every real path to
     /// it runs through the socket, which unit tests do not start. The app
     /// never calls this.
@@ -2823,6 +2833,14 @@ final class ChatSyncCoordinator {
         return true
     }
 
+    private func countReactionUse(_ emoji: String) {
+        guard let target = reactionUsageOverride
+            ?? ReactionRecents.Account.current.map({ (store: ReactionUsage(), account: $0) })
+        else { return }
+        target.store.record(emoji, for: target.account)
+        reactionUsageRevision &+= 1
+    }
+
     /// Toggle the current user's reaction from the UI: tapping the emoji
     /// they already set removes it (DELETE), anything else sets/replaces
     /// it (PUT — the server keeps one reaction per user per message).
@@ -2835,7 +2853,15 @@ final class ChatSyncCoordinator {
     /// landed meanwhile (the seq moved), which the revert must not
     /// clobber. No retry: reactions are cheap to re-tap, and APIClient
     /// deliberately auto-retries GETs only.
-    func toggleReaction(localID: String, emoji: String) async {
+    ///
+    /// `countsUse` is true where the reader CHOSE the emoji from a list —
+    /// the capsule, the Mac's "React" submenu, the full picker — and
+    /// feeds the quick row's habits (#135). It is counted here because
+    /// this is the one place that knows whether the tap sets or removes,
+    /// and at once, not when the server answers: the habit is the
+    /// reader's, whatever becomes of the request. A chip or a double-tap
+    /// repeats what is already on show and is not a choice.
+    func toggleReaction(localID: String, emoji: String, countsUse: Bool = false) async {
         guard let row = fetchMessage(localID: localID),
               let serverID = row.serverID else { return }
         let chatID = row.chatID
@@ -2845,6 +2871,7 @@ final class ChatSyncCoordinator {
 
         var list = row.reactionList
         let removing = list.first(where: { $0.userID == userID })?.emoji == emoji
+        if countsUse, !removing { countReactionUse(emoji) }
         list.removeAll { $0.userID == userID }
         if !removing { list.append(ReactionSnapshot(userID: userID, emoji: emoji)) }
         row.reactionList = list
@@ -3704,29 +3731,58 @@ final class ChatSyncCoordinator {
     /// what keeps two files called `Invoice.pdf` apart.
     ///
     /// Returns nil when the bytes could not be fetched; the caller says so.
-    func localFileURL(for attachment: AttachmentDTO) async -> URL? {
+    ///
+    /// `named` is the name a save or a share hands the file over under
+    /// (#138: `AttachmentSaving.fileName`, "Photo 2026-12-15 08.00.12.jpg"),
+    /// because the document picker and the share sheet both take the name
+    /// from the URL. It is a second link to the same bytes in the same
+    /// per-attachment directory, so the cache keeps ONE copy and
+    /// `cachedFileURL` stays the one shape a drag-out checks.
+    func localFileURL(for attachment: AttachmentDTO, named: String? = nil) async -> URL? {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let destination = Self.cachedFileURL(for: attachment, in: caches)
         let directory = destination.deletingLastPathComponent()
 
-        if FileManager.default.fileExists(atPath: destination.path) {
-            return destination
+        if !FileManager.default.fileExists(atPath: destination.path) {
+            guard let data = try? await api.attachmentData(id: attachment.id, preview: false) ?? nil
+            else {
+                // A 404 (gone, or not ours) and a transport failure look the
+                // same to the caller: it says "couldn't download" either way.
+                return nil
+            }
+            do {
+                try FileManager.default.createDirectory(
+                    at: directory, withIntermediateDirectories: true)
+                try data.write(to: destination, options: .atomic)
+            } catch {
+                AppLog.sync.info("Caching attachment failed: \(String(describing: error))")
+                return nil
+            }
         }
-        guard let data = try? await api.attachmentData(id: attachment.id, preview: false) ?? nil
-        else {
-            // A 404 (gone, or not ours) and a transport failure look the
-            // same to the caller: it says "couldn't download" either way.
-            return nil
-        }
+        guard let named else { return destination }
+        return Self.linkedCopy(of: destination, named: named)
+    }
+
+    /// `file` under another name beside it: a hard link, so no second copy
+    /// of a 100 MB video, and a plain copy where a link is refused. Falls
+    /// back to the file itself — saved under its cache name is still saved.
+    nonisolated static func linkedCopy(of file: URL, named name: String) -> URL {
+        let target = file.deletingLastPathComponent().appendingPathComponent(safeFileName(name))
+        guard target.lastPathComponent != file.lastPathComponent else { return file }
+        let manager = FileManager.default
+        if manager.fileExists(atPath: target.path) { return target }
         do {
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true)
-            try data.write(to: destination, options: .atomic)
+            try manager.linkItem(at: file, to: target)
+            return target
         } catch {
-            AppLog.sync.info("Caching attachment failed: \(String(describing: error))")
-            return nil
+            do {
+                try manager.copyItem(at: file, to: target)
+                return target
+            } catch {
+                AppLog.sync.info("Naming a saved attachment failed: \(String(describing: error))")
+                return file
+            }
         }
-        return destination
     }
 
     /// What an attachment's bytes are called once they are on disk — and
@@ -3764,21 +3820,12 @@ final class ChatSyncCoordinator {
     /// it can offer from it. A voice message saved to Files or the Finder
     /// is a sound file, named as one (#79) — not "photo-77.jpg" with sound
     /// inside. Mirrors Android's `AttachmentDto.fallbackFileName`.
+    ///
+    /// The extension table is `AttachmentSaving.fileExtension`, the one the
+    /// saved name uses too, so the two can never disagree (#138: WebP fell
+    /// through to `.jpg` here).
     nonisolated static func fallbackName(for attachment: AttachmentDTO) -> String {
-        let ext = switch attachment.mime {
-        case "image/jpeg": "jpg"
-        case "image/png": "png"
-        case "image/heic": "heic"
-        case "image/heif": "heif"
-        case "video/mp4": "mp4"
-        case "video/quicktime": "mov"
-        case "audio/mp4", "audio/m4a", "audio/x-m4a": "m4a"
-        case "audio/mpeg": "mp3"
-        case "audio/ogg": "ogg"
-        case "audio/aac": "aac"
-        case "audio/wav", "audio/x-wav": "wav"
-        default: attachment.isVideo ? "mp4" : attachment.isAudio ? "m4a" : "jpg"
-        }
+        let ext = AttachmentSaving.fileExtension(for: attachment)
         let stem = attachment.isVideo ? "video" : attachment.isAudio ? "voice" : "photo"
         return "\(stem)-\(attachment.id).\(ext)"
     }
@@ -4506,6 +4553,11 @@ final class ChatSyncCoordinator {
             // offered at all (protocol.md, "Today's weather, for places the
             // owner chose"). False when the object or the key is absent.
             AppSettings.assistantGreetingWeather = mine.assistant?.greetingWeather ?? false
+            // Whether the owner's instructions and the family's facts are
+            // offered at all (protocol.md, "The family's own assistant").
+            // False when the object or the key is absent.
+            AppSettings.assistantInstructions = mine.assistant?.instructions ?? false
+            AppSettings.assistantFacts = mine.assistant?.facts ?? false
             // The pack's two limits, which double as the capability check:
             // a server that predates the pack sends neither, and nil here
             // is what takes the sticker button and the Family screen's pack

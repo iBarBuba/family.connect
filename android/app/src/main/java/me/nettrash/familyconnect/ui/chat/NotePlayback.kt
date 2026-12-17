@@ -177,7 +177,7 @@ internal class NotePlayer(
 
     /** The same lambda every time, so the coordinator can tell this player from another. */
     val pause: () -> Unit = {
-        player?.runCatching { if (isPlaying) pause() }
+        val _ = player?.runCatching { if (isPlaying) pause() }
         playing = false
     }
 
@@ -231,7 +231,7 @@ internal class NotePlayer(
 
     fun release() {
         coordinator?.stopped(pause)
-        player?.runCatching { release() }
+        val _ = player?.runCatching { release() }
         player = null
         playing = false
     }

@@ -198,7 +198,7 @@ class AndroidVoiceRecorder internal constructor(
             File.createTempFile("voice-", ".m4a", File(context.cacheDir, "recordings").apply { mkdirs() })
         }.getOrElse { error ->
             Log.d(TAG, "could not make a file to record into: ${error.message}")
-            runCatching { created.release() }
+            val _ = runCatching { created.release() }
             return false
         }
         return runCatching {
@@ -246,7 +246,7 @@ class AndroidVoiceRecorder internal constructor(
             true
         }.getOrElse { error ->
             Log.d(TAG, "could not start recording: ${error.message}")
-            runCatching { created.release() }
+            val _ = runCatching { created.release() }
             file.delete()
             false
         }
@@ -265,8 +265,8 @@ class AndroidVoiceRecorder internal constructor(
         val active = recorder ?: return
         val file = outputFile
         clear()
-        runCatching { active.stop() }
-        runCatching { active.release() }
+        val _ = runCatching { active.stop() }
+        val _ = runCatching { active.release() }
         file?.delete()
     }
 
@@ -297,11 +297,11 @@ class AndroidVoiceRecorder internal constructor(
         // that has already failed — and that is a discard, not a crash.
         runCatching { active.stop() }.onFailure {
             Log.d(TAG, "recording produced nothing: ${it.message}")
-            runCatching { active.release() }
+            val _ = runCatching { active.release() }
             file?.delete()
             return null
         }
-        runCatching { active.release() }
+        val _ = runCatching { active.release() }
         if (file == null || file.length() < VoiceRecorder.MIN_USEFUL_BYTES) {
             file?.delete()
             return null
@@ -357,13 +357,13 @@ class AndroidVoiceRecorder internal constructor(
             )
             .build()
         focus = request
-        runCatching { manager.requestAudioFocus(request) }
+        val _ = runCatching { manager.requestAudioFocus(request) }
     }
 
     private fun giveBackFocus() {
         val request = focus ?: return
         focus = null
-        runCatching { audio?.abandonAudioFocusRequest(request) }
+        val _ = runCatching { audio?.abandonAudioFocusRequest(request) }
     }
 
     private companion object {

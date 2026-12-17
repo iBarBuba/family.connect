@@ -37,7 +37,7 @@ private enum Fixture {
         FamilyDTO(
             id: id, name: name, joinPolicy: "open", createdAt: nil, inviteCode: nil,
             aiVision: false, aiHistoryPhotos: false, aiGreeting: false, aiFaces: false,
-            aiTranscripts: false, aiLookups: false, greetingPlaces: [], maxMembers: nil,
+            aiTranscripts: false, aiLookups: false, greetingPlaces: [], aiInstructions: "", aiFacts: false, aiFactsEditors: "owner", maxMembers: nil,
             plan: plan, memberCeiling: ceiling, deleteAt: deleteAt, role: role)
     }
 

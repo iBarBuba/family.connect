@@ -553,6 +553,16 @@ pub async fn storage_used(pool: &PgPool, family_id: i64) -> Result<i64, ApiError
     .await?)
 }
 
+/// How many facts a family's assistant keeps.
+pub async fn facts_kept(pool: &PgPool, family_id: i64) -> Result<i64, ApiError> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM assistant_facts WHERE family_id = $1")
+            .bind(family_id)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
 /// This month's assistant use by the family, counted the way Family
 /// Statistics counts it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -736,6 +746,13 @@ pub async fn allowance_json(
             "used": storage_used(&state.pool, family_id).await?, "limit": limit,
         });
     }
+    // A count, like the disk, and not reset by the month (protocol.md, "The
+    // family's own assistant").
+    if let Some(limit) = subs.fact_limit() {
+        block["facts"] = serde_json::json!({
+            "used": facts_kept(&state.pool, family_id).await?, "limit": limit,
+        });
+    }
     for (key, used, limit) in [
         ("ai_tokens", used.tokens, subs.ai_token_limit()),
         ("images", used.images, subs.image_limit()),
@@ -763,6 +780,7 @@ pub fn paid_family_limits(cfg: &Config) -> serde_json::Value {
         ("ai_tokens", subs.ai_token_limit()),
         ("images", subs.image_limit()),
         ("transcript_ms", subs.transcript_ms_limit()),
+        ("facts", subs.fact_limit()),
     ] {
         if let Some(value) = value {
             limits.insert(key.to_string(), value.into());
@@ -856,6 +874,7 @@ mod tests {
         assert_eq!(limits["storage_bytes"], 10_737_418_240_i64);
         assert_eq!(limits["ai_tokens"], 2_000_000);
         assert_eq!(limits["transcript_ms"], 7_200_000);
+        assert_eq!(limits["facts"], 200);
         assert!(limits.get("images").is_none());
     }
 

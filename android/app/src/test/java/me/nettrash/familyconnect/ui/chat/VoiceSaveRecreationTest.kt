@@ -61,12 +61,12 @@ class VoiceSaveRecreationTest {
 
     private val chosen = mutableListOf<Pair<AttachmentDto, Uri>>()
     private val orphaned = mutableListOf<Uri>()
-    private var save: ((AttachmentDto) -> Unit)? = null
+    private var save: ((AttachmentDto, String) -> Unit)? = null
 
     @androidx.compose.runtime.Composable
     private fun Content() {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
-            save = rememberVoiceSave(
+            save = rememberDocumentSave(
                 onChosen = { attachment, uri -> chosen += attachment to uri },
                 onOrphaned = { uri -> orphaned += uri },
             )
@@ -77,9 +77,10 @@ class VoiceSaveRecreationTest {
     fun theRecordingIsStillKnownAfterTheScreenIsRecreated() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { Content() }
-        compose.runOnIdle { save!!(note) }
+        compose.runOnIdle { save!!(note, "Audio 2026-12-15 08.00.12.m4a") }
         val (requestCode, input) = registry.launched.single()
-        assertThat(input).isEqualTo("audio/mp4" to "voice-77.m4a")
+        // The save screen suggests the name it is given (#138's rule).
+        assertThat(input).isEqualTo("audio/mp4" to "Audio 2026-12-15 08.00.12.m4a")
 
         // Rotated while the save screen was up.
         restoration.emulateSavedInstanceStateRestore()
@@ -93,7 +94,7 @@ class VoiceSaveRecreationTest {
     @Test
     fun aCancelledSaveScreenDoesNothing() {
         compose.setContent { Content() }
-        compose.runOnIdle { save!!(note) }
+        compose.runOnIdle { save!!(note, "Audio.m4a") }
         val (requestCode, _) = registry.launched.single()
         compose.runOnIdle { registry.dispatchResult(requestCode, null) }
         compose.waitForIdle()

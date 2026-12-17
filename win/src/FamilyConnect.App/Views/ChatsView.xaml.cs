@@ -1554,7 +1554,7 @@ public sealed partial class ChatsView : UserControl
         }
         var plan = whole
             ? null
-            : ConversationRows.Plan([.. drawnRows.Select(row => new RowMark(row.Key, row.Signature))], wanted, index => drawnRows[index].Settled);
+            : ConversationRows.Plan((RowMark[])[.. drawnRows.Select(row => new RowMark(row.Key, row.Signature))], wanted, index => drawnRows[index].Settled);
         if (whole)
         {
             balloons.Clear();
@@ -2576,8 +2576,12 @@ public sealed partial class ChatsView : UserControl
         var textHost = recording is not null && transcriptHosts.TryGetValue(recording.Id, out var hosts) && hosts.Count > 0
             ? hosts[0]
             : null;
+        // "Add to Family Facts" for whoever may add one (docs/protocol.md, "The family's own assistant") — read from the
+        // session as it is when the menu opens, since the owner can change who may add at any time.
+        var state = connection.Session.State;
+        var mayAddFact = FamilyFacts.MayAdd(state.Assistant?.Facts == true, state.IsOwner, FamilyFacts.Editors(state.Family));
         var actions = MessageMenu.Actions(
-            message, ConversationModel.MayEdit(bubble), inThread is not null, offersText: textHost is not null);
+            message, ConversationModel.MayEdit(bubble), inThread is not null, offersText: textHost is not null, mayAddFact);
         foreach (var action in actions)
         {
             switch (action)
@@ -2643,13 +2647,25 @@ public sealed partial class ChatsView : UserControl
                     menu.Items.Add(speed);
                     break;
                 }
-                case MessageAction.Save when recording is not null:
+                case MessageAction.Save:
+                    // "Save as…" (#185): the one attachment, or a list of them to pick from.
+                    menu.Items.Add(AttachmentItem(
+                        say.Get("Save as…"), AttachmentFiles.Choices(message.Media, say),
+                        attachment => _ = SaveAttachmentAsync(attachment, SaveName(attachment, message))));
+                    break;
+                case MessageAction.Share when AttachmentFiles.ShareTarget(message.Media) is { } shared:
                 {
-                    var save = new MenuFlyoutItem { Text = say.Get("Save…") };
-                    save.Click += (_, _) => _ = SaveAttachmentAsync(recording);
-                    menu.Items.Add(save);
+                    var share = new MenuFlyoutItem { Text = say.Get("Share…") };
+                    share.Click += (_, _) => _ = ShareAttachmentAsync(shared, SaveName(shared, message));
+                    menu.Items.Add(share);
                     break;
                 }
+                case MessageAction.OpenFile:
+                    // What a click on the file does, here too (#185).
+                    menu.Items.Add(AttachmentItem(
+                        say.Get("Open file"), AttachmentFiles.Files(message.Media, say),
+                        attachment => _ = OpenAttachmentAsync(attachment)));
+                    break;
                 case MessageAction.OpenFullScreen when message.RoundVideo is { } circle:
                 {
                     // A circle opens full screen from its menu too (S5.4) — the viewer, with scrubbing.
@@ -2668,6 +2684,14 @@ public sealed partial class ChatsView : UserControl
                         Clipboard.SetContent(package);
                     };
                     menu.Items.Add(copy);
+                    break;
+                }
+                case MessageAction.AddToFacts:
+                {
+                    // The message's words in Add, cut to what one fact holds, to edit before anything is saved.
+                    var fact = new MenuFlyoutItem { Text = say.Get("Add to Family Facts") };
+                    fact.Click += (_, _) => _ = AddToFactsAsync(message.Body);
+                    menu.Items.Add(fact);
                     break;
                 }
                 case MessageAction.ViewThread:
@@ -2691,13 +2715,46 @@ public sealed partial class ChatsView : UserControl
         AddSafety(menu, message, assistantChat, assistantId, mayReport: inThread is null);
     }
 
-    /// <summary>React ▸: the capsule's emoji, the reader's own checked, and "More reactions…" for any other.</summary>
+    /// <summary>
+    /// One menu item for one attachment; a submenu of them, by name or numbered kind, for several — the Windows way of the
+    /// phone's pick page (#138).
+    /// </summary>
+    private static MenuFlyoutItemBase AttachmentItem(
+        string text, IReadOnlyList<AttachmentChoice> choices, Action<AttachmentDto> act)
+    {
+        if (choices is [var only])
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => act(only.Attachment);
+            return item;
+        }
+        var list = new MenuFlyoutSubItem { Text = text };
+        foreach (var choice in choices)
+        {
+            var item = new MenuFlyoutItem { Text = choice.Label };
+            var chosen = choice.Attachment;
+            item.Click += (_, _) => act(chosen);
+            list.Items.Add(item);
+        }
+        return list;
+    }
+
+    /// <summary>The shared rule's name for one of a message's attachments: its own, or its kind and when it was sent.</summary>
+    private string SaveName(AttachmentDto attachment, MessageDto message) =>
+        AttachmentFiles.SaveName(attachment, message.Media, AttachmentFiles.SentAt(message), TimeZoneInfo.Local, services.Say);
+
+    /// <summary>
+    /// React ▸: the capsule's emoji — the quick set, then the reader's habits (#135) — the reader's own checked, and
+    /// "More reactions…" for any other.
+    /// </summary>
     private MenuFlyoutSubItem ReactItem(MenuFlyout menu, ConversationModel chat, MessageDto message, FrameworkElement anchor, ThreadModel? inThread)
     {
         var say = services.Say;
         var react = new MenuFlyoutSubItem { Text = say.Get("React") };
-        var mine = Reactions.Mine(message.Reactions ?? [], Reader);
-        foreach (var emoji in Reactions.Capsule(mine))
+        var reader = Reader;
+        var mine = Reactions.Mine(message.Reactions ?? [], reader);
+        var usage = connection.ReactionUsage;
+        foreach (var emoji in Reactions.Capsule(mine, usage.Extras(reader)))
         {
             var item = new ToggleMenuFlyoutItem
             {
@@ -2705,7 +2762,16 @@ public sealed partial class ChatsView : UserControl
                 IsChecked = string.Equals(emoji, mine, StringComparison.Ordinal),
             };
             var choice = emoji;
-            item.Click += (_, _) => _ = ActAsync(() => React(chat, inThread, message.Id, choice));
+            item.Click += (_, _) =>
+            {
+                // A use counts when it SETS a reaction (#135): unchecking the one already held is taking it off. Counted
+                // before the request, like the picker's recents — a habit is what the reader chose, whatever the server says.
+                if (!string.Equals(choice, mine, StringComparison.Ordinal))
+                {
+                    usage.Record(reader, choice);
+                }
+                _ = ActAsync(() => React(chat, inThread, message.Id, choice));
+            };
             react.Items.Add(item);
         }
         react.Items.Add(new MenuFlyoutSeparator());
@@ -2713,7 +2779,7 @@ public sealed partial class ChatsView : UserControl
         more.Click += (_, _) =>
         {
             var accountId = Reader;
-            void OpenPicker() => DispatcherQueue.TryEnqueue(() => OpenReactionPicker(chat, message.Id, anchor, inThread, accountId));
+            void OpenPicker() => DispatcherQueue.TryEnqueue(() => OpenReactionPicker(chat, message, anchor, inThread, accountId));
             if (menu.IsOpen)
             {
                 void MenuClosed(object? sender, object args)
@@ -2733,9 +2799,10 @@ public sealed partial class ChatsView : UserControl
         return react;
     }
 
-    private void OpenReactionPicker(ConversationModel chat, long messageId, FrameworkElement anchor,
+    private void OpenReactionPicker(ConversationModel chat, MessageDto message, FrameworkElement anchor,
         ThreadModel? inThread, long accountId)
     {
+        var messageId = message.Id;
         var family = connection.Session.State.CurrentFamilyId;
         bool CanChoose() =>
             !gone && services.Current == connection && accountId > 0 && Reader == accountId
@@ -2765,6 +2832,7 @@ public sealed partial class ChatsView : UserControl
         }
 
         var recent = connection.RecentReactions;
+        var usage = connection.ReactionUsage;
         async Task PickAsync(string emoji)
         {
             if (!CanChoose())
@@ -2772,6 +2840,13 @@ public sealed partial class ChatsView : UserControl
                 return;
             }
             recent.Remember(accountId, emoji);
+            // The same rule as the React menu's (#135): picking the reaction already held takes it off, and is not a
+            // use. The cache's copy is the newest; a thread's row it does not hold is the one the menu was opened on.
+            var mine = Reactions.Mine((connection.Chats.Message(messageId) ?? message).Reactions ?? [], accountId);
+            if (!string.Equals(emoji, mine, StringComparison.Ordinal))
+            {
+                usage.Record(accountId, emoji);
+            }
             var keepFocus = false;
             await ActAsync(async () =>
             {
@@ -3108,7 +3183,7 @@ public sealed partial class ChatsView : UserControl
             {
                 return;
             }
-            PendingVoice? voice = staged is not null && VoiceLook.IsPendingVoice(row.Body, [staged.Kind])
+            PendingVoice? voice = staged is not null && VoiceLook.IsPendingVoice(row.Body, (string[])[staged.Kind])
                 ? new PendingVoice(staged.Waveform, staged.DurationMs)
                 : null;
             if (stagedVoices.Count >= 32)
@@ -3395,10 +3470,28 @@ public sealed partial class ChatsView : UserControl
         // A circle playing in place makes way for the viewer (one thing at a time, S5.3) — Open Full Screen included.
         YieldRound();
         viewerDrawing = null;
-        viewing = new MediaAlbum(items, index, round);
+        var holder = MessageHolding(items[Math.Clamp(index, 0, items.Count - 1)].Id);
+        viewing = new MediaAlbum(items, index, round, holder is null ? null : AttachmentFiles.SentAt(holder));
         ViewerOverlay.Visibility = Visibility.Visible;
         ShowViewerItem();
         ViewerClose.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>
+    /// The message an attachment came in, from what this window draws — the chat and the thread beside it — for when it was
+    /// sent, which names the saved file (#185). Null for one drawn nowhere here.
+    /// </summary>
+    private MessageDto? MessageHolding(long attachmentId)
+    {
+        foreach (var bubbles in new[] { open?.Bubbles(), thread?.Bubbles() })
+        {
+            if (bubbles?.FirstOrDefault(bubble => bubble.Message.Media.Any(attachment => attachment.Id == attachmentId))
+                is { } bubble)
+            {
+                return bubble.Message;
+            }
+        }
+        return null;
     }
 
     /// <summary>Close it — and a video with it, or the stream keeps running behind a closed viewer.</summary>
@@ -3452,8 +3545,13 @@ public sealed partial class ChatsView : UserControl
         {
             return;
         }
-        switch (album.Key(e.Key.ToString()))
+        switch (album.Key(e.Key.ToString(), IsHeld(Windows.System.VirtualKey.Control)))
         {
+            case ViewerKey.Save:
+                // Ctrl+S, as everywhere on Windows: the Save… button's own (#185).
+                e.Handled = true;
+                _ = SaveViewedAsync();
+                break;
             case ViewerKey.Close:
                 e.Handled = true;
                 CloseViewer();
@@ -3832,7 +3930,10 @@ public sealed partial class ChatsView : UserControl
         }
     }
 
-    /// <summary>Share — Windows' own share window, as the Mac's viewer offers its sharing menu — with the original's bytes.</summary>
+    /// <summary>
+    /// Share — Windows' own share window, as the Mac's viewer offers its sharing menu — with the original's bytes, under the
+    /// name a save would give it (#185).
+    /// </summary>
     private async Task ShareViewedAsync()
     {
         if (viewing is not { } album || viewerDrawing is not null)
@@ -3840,25 +3941,28 @@ public sealed partial class ChatsView : UserControl
             return;
         }
         var item = album.Current;
+        var name = album.SaveName(TimeZoneInfo.Local, services.Say, DateTimeOffset.UtcNow);
         var (bytes, _) = await connection.Attachments.BytesAsync(item);
         if (bytes is null)
         {
-            ViewerFailed();
+            ViewerSays(services.Say.Get("Couldn't download that to share."));
             return;
         }
         try
         {
-            await ShareSheet.ShareFileAsync(services.WindowHandle, AttachmentFiles.FileName(item), bytes);
+            await ShareSheet.ShareFileAsync(services.WindowHandle, name, bytes);
         }
         catch (Exception e)
         {
             Diagnostics.Write($"sharing an attachment: {e.GetType().Name}");
-            ViewerProblem.Text = services.Say.Get("Something went wrong. Try again.");
-            ViewerProblem.Visibility = Visibility.Visible;
+            ViewerSays(services.Say.Get("Something went wrong. Try again."));
         }
     }
 
-    /// <summary>Save hands over the page that is up when it is clicked — the original's bytes.</summary>
+    /// <summary>
+    /// Save… and Ctrl+S hand over the page that is up when asked — the original's bytes, under the shared rule's name — and
+    /// say "Saved" with Show in folder over the viewer, which covers the composer's line (#185).
+    /// </summary>
     private async Task SaveViewedAsync()
     {
         if (viewing is not { } album || viewerDrawing is not null)
@@ -3866,13 +3970,34 @@ public sealed partial class ChatsView : UserControl
             return;
         }
         var item = album.Current;
+        var name = album.SaveName(TimeZoneInfo.Local, services.Say, DateTimeOffset.UtcNow);
         var (bytes, _) = await connection.Attachments.BytesAsync(item);
         if (bytes is null)
         {
-            ViewerFailed();
+            ViewerSays(services.Say.Get("The file could not be downloaded."));
             return;
         }
-        await SaveBytesAsync(item, bytes);
+        var (file, failed) = await SaveBytesAsync(name, bytes);
+        if (failed)
+        {
+            ViewerSays(services.Say.Get("Something went wrong. Try again."));
+        }
+        else if (file is not null && viewing == album)
+        {
+            ViewerProblem.Visibility = Visibility.Collapsed;
+            ViewerNotice.Text = string.Empty;
+            ViewerNotice.Inlines.Add(new Run { Text = services.Say.Get("Saved") + " " });
+            ViewerNotice.Inlines.Add(ShowInFolderLink(file));
+            ViewerNotice.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>A save or a share from the viewer that did not happen, said where the viewer says things.</summary>
+    private void ViewerSays(string problem)
+    {
+        ViewerNotice.Visibility = Visibility.Collapsed;
+        ViewerProblem.Text = problem;
+        ViewerProblem.Visibility = Visibility.Visible;
     }
 
     // ---- calls --------------------------------------------------------------------------------------
@@ -4824,7 +4949,7 @@ public sealed partial class ChatsView : UserControl
             if (settling.Count > 0)
             {
                 // A Stop or a Delete already under way lands in review after this: it is kept when it does.
-                work.Add(ParkReviewAfterAsync([.. settling]));
+                work.Add(ParkReviewAfterAsync((Task[])[.. settling]));
             }
         }
         // The app is going: what the disk refused and memory held is offered to the disk once more, after the rest.
@@ -5276,7 +5401,7 @@ public sealed partial class ChatsView : UserControl
             note = await VoiceShape.ShapedAsync(note);
             handle = await Task.Run(() => store.Stage(note));
             chat.Send(
-                string.Empty, replyToMessageId: replyTo, pendingFiles: [handle],
+                string.Empty, replyToMessageId: replyTo, pendingFiles: (string[])[handle],
                 mentions: ComposerMentions.ForSend(string.Empty, Candidates(chat), IsShared(chat)));
         }
         catch (Exception e)
@@ -5294,7 +5419,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
             sendingMedia = false;
             DrawSlot();
@@ -5749,7 +5874,7 @@ public sealed partial class ChatsView : UserControl
                 {
                     columns.Add(notSent);
                 }
-                columns.AddRange([player.Toggle, wave, player.Time, send, delete]);
+                columns.AddRange((FrameworkElement[])[player.Toggle, wave, player.Time, send, delete]);
                 for (var at = 0; at < columns.Count; at++)
                 {
                     line.ColumnDefinitions.Add(new ColumnDefinition
@@ -5907,7 +6032,7 @@ public sealed partial class ChatsView : UserControl
                 return;
             }
             chat.Send(
-                caption, replyToMessageId: entry.ReplyToMessageId, pendingFiles: [handle],
+                caption, replyToMessageId: entry.ReplyToMessageId, pendingFiles: (string[])[handle],
                 mentions: ComposerMentions.ForSend(caption, Candidates(chat), IsShared(chat)));
             if (!await Task.Run(() => parked.Remove(entry)))
             {
@@ -5934,7 +6059,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
             sendingMedia = false;
             DrawSlot();
@@ -6628,6 +6753,28 @@ public sealed partial class ChatsView : UserControl
     }
 
     /// <summary>
+    /// "Add to Family Facts": Add, opened with the message's words — the dialog the Family Facts card opens, and the
+    /// consent question first for a member who has not agreed (<see cref="FactDialogs.AddAsync"/>).
+    /// </summary>
+    /// <remarks>Never logged: the words are somebody's message.</remarks>
+    private async Task AddToFactsAsync(string body)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+        try
+        {
+            await FactDialogs.AddAsync(XamlRoot, services, connection, FamilyFacts.Prefill(body), DrawConsentBar);
+        }
+        catch (Exception e)
+        {
+            // Another dialog already open, most likely: nothing was asked, so nothing was sent.
+            Diagnostics.Write($"adding a fact from a message: {e.GetType().Name}");
+        }
+    }
+
+    /// <summary>
     /// The assistant question, asked for something other than a send — a recording's text — with the same disclosure the
     /// composer shows, the answer written to the server and <c>/me</c> read again. True only on a yes the server kept.
     /// </summary>
@@ -7034,7 +7181,10 @@ public sealed partial class ChatsView : UserControl
         playingParked = null;
     }
 
-    /// <summary>A document: its name and its size, and a click that saves it. A recording plays in <see cref="AudioElement"/>.</summary>
+    /// <summary>
+    /// A document: its name and its size, and a click that OPENS it, as a click on a photo shows the photo — it used to save
+    /// it, and Save as… is in the message's menu now (#185). A recording plays in <see cref="AudioElement"/>.
+    /// </summary>
     private FrameworkElement FileElement(AttachmentDto attachment)
     {
         var say = services.Say;
@@ -7066,7 +7216,7 @@ public sealed partial class ChatsView : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(8),
         };
-        button.Click += (_, _) => _ = SaveAttachmentAsync(attachment);
+        button.Click += (_, _) => _ = OpenAttachmentAsync(attachment);
         return button;
     }
 
@@ -7276,7 +7426,8 @@ public sealed partial class ChatsView : UserControl
         }
     }
 
-    private async Task SaveAttachmentAsync(AttachmentDto attachment)
+    /// <summary>Save as… from a message's menu (#185): the picker in Downloads, then "Saved" with Show in folder.</summary>
+    private async Task SaveAttachmentAsync(AttachmentDto attachment, string name)
     {
         var (bytes, _) = await connection.Attachments.BytesAsync(attachment);
         if (bytes is null)
@@ -7284,39 +7435,120 @@ public sealed partial class ChatsView : UserControl
             ShowProblem(services.Say.Get("The file could not be downloaded."));
             return;
         }
-        await SaveBytesAsync(attachment, bytes);
+        var (file, failed) = await SaveBytesAsync(name, bytes);
+        if (failed)
+        {
+            ShowProblem(services.Say.Get("Something went wrong. Try again."));
+        }
+        else if (file is not null)
+        {
+            ShowSaved(file);
+        }
     }
 
-    private async Task SaveBytesAsync(AttachmentDto attachment, byte[] bytes)
+    /// <summary>The picker and the write: the file written, null for a closed picker, and whether it failed.</summary>
+    private async Task<(StorageFile? File, bool Failed)> SaveBytesAsync(string name, byte[] bytes)
     {
         try
         {
-            await AttachmentSaving.SaveAsync(services.WindowHandle, AttachmentFiles.FileName(attachment), bytes);
+            return (await AttachmentSaving.SaveAsync(services.WindowHandle, name, bytes), false);
         }
         catch (Exception e)
         {
             Diagnostics.Write($"saving an attachment: {e.GetType().Name}");
-            ShowProblem(services.Say.Get("Something went wrong. Try again."));
+            return (null, true);
         }
     }
 
-    private async Task OpenExternallyAsync(AttachmentDto attachment)
+    /// <summary>Share… from a message's menu (#185): Windows' own share window, with the bytes under the saved name.</summary>
+    private async Task ShareAttachmentAsync(AttachmentDto attachment, string name)
     {
         var (bytes, _) = await connection.Attachments.BytesAsync(attachment);
         if (bytes is null)
         {
-            ShowProblem(services.Say.Get("The file could not be downloaded."));
+            ShowProblem(services.Say.Get("Couldn't download that to share."));
             return;
         }
         try
         {
-            await AttachmentSaving.OpenAsync(AttachmentFiles.FileName(attachment), bytes);
+            await ShareSheet.ShareFileAsync(services.WindowHandle, name, bytes);
+        }
+        catch (Exception e)
+        {
+            Diagnostics.Write($"sharing an attachment: {e.GetType().Name}");
+            ShowProblem(services.Say.Get("Something went wrong. Try again."));
+        }
+    }
+
+    /// <summary>
+    /// A file, in whatever Windows opens it with — a click on it, or Open file in its menu (#185). Nothing on this PC that
+    /// opens the type is said, not swallowed.
+    /// </summary>
+    private async Task OpenAttachmentAsync(AttachmentDto attachment)
+    {
+        var (bytes, _) = await connection.Attachments.BytesAsync(attachment);
+        if (bytes is null)
+        {
+            ShowProblem(services.Say.Get("Couldn't download that file."));
+            return;
+        }
+        try
+        {
+            if (!await AttachmentSaving.OpenAsync(attachment.Id, AttachmentFiles.FileName(attachment), bytes))
+            {
+                ShowProblem(services.Say.Get("Couldn't open that file."));
+            }
         }
         catch (Exception e)
         {
             Diagnostics.Write($"opening an attachment: {e.GetType().Name}");
-            ShowProblem(services.Say.Get("Something went wrong. Try again."));
+            ShowProblem(services.Say.Get("Couldn't open that file."));
         }
+    }
+
+    /// <summary>How many "Saved" lines have been shown — so one only takes itself away, never a later line.</summary>
+    private int savedShown;
+
+    /// <summary>
+    /// "Saved" with Show in folder, on the composer's line (#185) — for a few seconds, long enough to reach the link, and
+    /// only if nothing has replaced it meanwhile.
+    /// </summary>
+    private void ShowSaved(StorageFile file)
+    {
+        ComposerError.Text = services.Say.Get("Saved") + " ";
+        ComposerError.Inlines.Add(ShowInFolderLink(file));
+        ComposerError.Visibility = Visibility.Visible;
+        var shown = ++savedShown;
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(8);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            if (!gone && shown == savedShown && ComposerError.Text.StartsWith(services.Say.Get("Saved"), StringComparison.Ordinal))
+            {
+                ComposerError.Visibility = Visibility.Collapsed;
+            }
+        };
+        timer.Start();
+    }
+
+    /// <summary>"Show in folder": File Explorer at the saved file, selected.</summary>
+    private Hyperlink ShowInFolderLink(StorageFile file)
+    {
+        var link = new Hyperlink();
+        link.Inlines.Add(new Run { Text = services.Say.Get("Show in folder") });
+        link.Click += async (_, _) =>
+        {
+            try
+            {
+                await AttachmentSaving.ShowInFolderAsync(file);
+            }
+            catch (Exception e)
+            {
+                Diagnostics.Write($"showing a saved file: {e.GetType().Name}");
+            }
+        };
+        return link;
     }
 
     private void ShowProblem(string sentence) => ShowProblem(sentence, null);
@@ -8566,7 +8798,7 @@ public sealed partial class ChatsView : UserControl
             }
             else
             {
-                chat.Send(string.Empty, replyTo, pendingFiles: [handle]);
+                chat.Send(string.Empty, replyTo, pendingFiles: (string[])[handle]);
             }
             if (gone)
             {
@@ -8598,7 +8830,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
         }
     }
@@ -9497,7 +9729,7 @@ public sealed partial class ChatsView : UserControl
 
     /// <summary>A circle, in the viewer: its circle, and its own bar under it.</summary>
     /// <remarks>Only ever handed what <see cref="MessageDto.RoundVideo"/> found — S5.1's test of the whole message.</remarks>
-    private void OpenRound(AttachmentDto video) => OpenViewer([video], 0, round: true);
+    private void OpenRound(AttachmentDto video) => OpenViewer((AttachmentDto[])[video], 0, round: true);
 
     /// <summary>
     /// The viewer shows a video message, or stops showing one: a SOLID backdrop, the player square and filled, the ring
@@ -9978,7 +10210,7 @@ public sealed partial class ChatsView : UserControl
         // Drawn, or known to be undrawable here: either way a redraw has nothing to try again. Bytes that did not come are
         // not remembered (ShowStickerAsync), and the next redraw builds it again to ask.
         SettlesWhen(() => word.Visibility == Visibility.Collapsed || stickerPictures.Holds(picture.Id));
-        IReadOnlyList<AttachmentDto> album = [picture];
+        IReadOnlyList<AttachmentDto> album = (AttachmentDto[])[picture];
         frame.Tapped += (_, _) => OpenViewer(album, 0);
         return frame;
     }
@@ -10456,7 +10688,7 @@ public sealed partial class ChatsView : UserControl
             if (handle is not null)
             {
                 // The row that names it is in the outbox now (or never will be): the sweep may judge it.
-                store.Release([handle]);
+                store.Release((string[])[handle]);
             }
             sendingSticker = false;
         }
@@ -10586,7 +10818,7 @@ public sealed partial class ChatsView : UserControl
         }
         if (open == chat)
         {
-            await IngestAsync(chat, strip, [.. files.Take(AssistantPictures.MaxPerQuestion)]);
+            await IngestAsync(chat, strip, (StorageFile[])[.. files.Take(AssistantPictures.MaxPerQuestion)]);
         }
     }
 
@@ -10749,7 +10981,7 @@ public sealed partial class ChatsView : UserControl
                 ? (await content.GetStorageItemsAsync()).OfType<StorageFile>().ToList()
                 : [];
             var text = content.Contains(StandardDataFormats.Text) ? await content.GetTextAsync() : string.Empty;
-            switch (PasteRules.Decision([.. files.Select(file => file.Name)], text))
+            switch (PasteRules.Decision((string[])[.. files.Select(file => file.Name)], text))
             {
                 case PasteDecision.Attach:
                     await IngestAsync(chat, Staging(chat.ChatId), files);
@@ -10761,7 +10993,7 @@ public sealed partial class ChatsView : UserControl
             if (content.Contains(StandardDataFormats.Bitmap))
             {
                 var picture = await PictureFileAsync(await content.GetBitmapAsync());
-                await IngestAsync(chat, Staging(chat.ChatId), [picture]);
+                await IngestAsync(chat, Staging(chat.ChatId), (StorageFile[])[picture]);
                 return;
             }
             if (fromMenu)

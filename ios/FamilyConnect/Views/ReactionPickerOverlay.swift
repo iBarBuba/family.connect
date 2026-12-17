@@ -17,7 +17,9 @@
 //
 //  Both expose their exact size as statics (fixed per-item frames, no
 //  measurement pass) so the overlay can place and clamp them before the
-//  first layout — a measured size would land a frame late and jump.
+//  first layout — a measured size would land a frame late and jump. The
+//  capsule's width is also limited to the screen's (#135), and its emoji
+//  scroll inside it when there are more than fit.
 //
 
 // iOS only — the Mac has its own views (MacViews/).
@@ -36,15 +38,19 @@ nonisolated struct BubbleAnchorKey: PreferenceKey {
     }
 }
 
-/// The floating quick-reaction capsule: the quick set (plus the user's
-/// current off-set reaction as an extra item, so it can be tapped off),
-/// then "+" for the full picker. The parent owns dismissal.
+/// The floating quick-reaction capsule: the quick set, the reader's
+/// habits and their current reaction when it is none of those, so it can
+/// be tapped off (`MessagePresentation.capsuleEmojis`), then "+" for the
+/// full picker. The parent owns dismissal.
 struct ReactionCapsule: View {
-    /// The emoji to offer, in order — quick set, plus my non-quick
-    /// current reaction appended by the parent when there is one.
+    /// The emoji to offer, in order.
     let emojis: [String]
     /// My current reaction, highlighted (tap = remove).
     let selected: String?
+    /// The widest the capsule may be: the screen less its margins. The
+    /// SAME value the parent gave `size(emojiCount:maxWidth:)`, so the
+    /// capsule is drawn at the size it was placed for.
+    var maxWidth: CGFloat = .infinity
     let onPick: (String) -> Void
     let onMore: () -> Void
 
@@ -52,16 +58,78 @@ struct ReactionCapsule: View {
     private static let itemSpacing: CGFloat = 2
     private static let capsulePadding: CGFloat = 6
 
-    /// Exact rendered size for `emojiCount` emoji plus the "+" item —
+    /// The width `emojiCount` emoji and the "+" item take side by side —
     /// every item has a fixed frame, so this is arithmetic, not layout.
-    static func size(emojiCount: Int) -> CGSize {
+    private static func naturalWidth(emojiCount: Int) -> CGFloat {
         let items = CGFloat(emojiCount + 1)
-        return CGSize(
-            width: items * itemSide + (items - 1) * itemSpacing + capsulePadding * 2,
+        return items * itemSide + (items - 1) * itemSpacing + capsulePadding * 2
+    }
+
+    /// Exact rendered size for `emojiCount` emoji plus the "+" item, no
+    /// wider than `maxWidth`.
+    ///
+    /// The quick set alone always fitted a phone; with the reader's habits
+    /// (#135) there can be eleven emoji, which do not. Past `maxWidth` the
+    /// capsule stops growing and its emoji scroll instead — but it never
+    /// shrinks below one emoji and the "+", so a degenerate width cannot
+    /// produce a capsule with nothing in it.
+    static func size(emojiCount: Int, maxWidth: CGFloat = .infinity) -> CGSize {
+        CGSize(
+            width: min(
+                naturalWidth(emojiCount: emojiCount),
+                max(maxWidth, naturalWidth(emojiCount: 1))),
             height: itemSide + capsulePadding * 2)
     }
 
+    /// Whether `emojiCount` emoji have to scroll at this width. When they
+    /// do not, the capsule is the plain row it always was.
+    static func scrolls(emojiCount: Int, maxWidth: CGFloat) -> Bool {
+        size(emojiCount: emojiCount, maxWidth: maxWidth).width < naturalWidth(emojiCount: emojiCount)
+    }
+
     var body: some View {
+        HStack(spacing: Self.itemSpacing) {
+            if Self.scrolls(emojiCount: emojis.count, maxWidth: maxWidth) {
+                // Only the emoji scroll. "+" stays at the trailing edge:
+                // it is the way to every other emoji, and must not be
+                // something to scroll to first.
+                ScrollViewReader { scroller in
+                    ScrollView(.horizontal) {
+                        emojiRow
+                    }
+                    .scrollIndicators(.hidden)
+                    // The row's own rounded ends, or a glyph passing under
+                    // the capsule's curve would be cut square.
+                    .clipShape(Capsule())
+                    .onAppear {
+                        // My reaction can be the LAST item; it is on show
+                        // so that it can be tapped off, so bring it in.
+                        if let selected, emojis.contains(selected) {
+                            scroller.scrollTo(selected, anchor: .trailing)
+                        }
+                    }
+                }
+            } else {
+                emojiRow
+            }
+            Button {
+                onMore()
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.secondary)
+                    .frame(width: Self.itemSide, height: Self.itemSide)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("More reactions")
+        }
+        .padding(Self.capsulePadding)
+        .frame(width: Self.size(emojiCount: emojis.count, maxWidth: maxWidth).width)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+    }
+
+    private var emojiRow: some View {
         HStack(spacing: Self.itemSpacing) {
             ForEach(emojis, id: \.self) { emoji in
                 Button {
@@ -78,21 +146,9 @@ struct ReactionCapsule: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(emoji)
+                .id(emoji)
             }
-            Button {
-                onMore()
-            } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 26))
-                    .foregroundStyle(.secondary)
-                    .frame(width: Self.itemSide, height: Self.itemSide)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("More reactions")
         }
-        .padding(Self.capsulePadding)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
     }
 }
 
@@ -118,18 +174,6 @@ struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-/// The system's "Save to Files" picker, exporting a COPY of one file — a
-/// voice or video message from its menu (#79). The file stays where it is.
-struct FileExportPicker: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-    }
-
-    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 }
 
 /// The actions under the bubble, beside the reaction capsule above it.
@@ -168,11 +212,24 @@ struct MessageContextMenu: View {
     var onTranscript: () -> Void = {}
     /// Moves round 1× → 1.5× → 2×; the menu stays open to show it.
     var onSpeed: () -> Void = {}
-    var onSaveToFiles: () -> Void = {}
+    /// What the message's save rows act on (#138, `AttachmentSaving`):
+    /// the attachments Photos takes, and the ones with a file at all. One
+    /// saves at a tap; several open the save page, which lists them so the
+    /// person picks one. A recording's Save to Files is its one file.
+    var photoChoices: [AttachmentSaving.Choice] = []
+    var fileChoices: [AttachmentSaving.Choice] = []
+    var onSave: (AttachmentSaving.Choice, AttachmentSaving.Destination) -> Void = { _, _ in }
+    /// False when there is nothing to hand the share sheet: no words and no
+    /// attachment with a file — a location on its own (#138).
+    var canShare: Bool = true
     /// Only the author may edit, and only once the message has an id.
     var canEdit: Bool = false
     /// A photo sent without a caption has nothing to copy.
     var canCopy: Bool = true
+    /// "Add to Family Facts": the message's words, for somebody who may add
+    /// a fact (`FamilyFacts.offersFromMessage`, #166).
+    var canAddFact: Bool = false
+    var onAddFact: () -> Void = {}
     /// Somebody else's acked message, from a real member. Never the
     /// assistant: its reserved account is deliberately absent from the
     /// roster, so reporting or blocking it would name a non-member and the
@@ -209,8 +266,11 @@ struct MessageContextMenu: View {
     /// anything after Share broke it two ways at once, a missing divider
     /// (1pt, invisible) and a stale row count (45pt, not).
     private enum Item: Hashable {
-        case reply, thread, showText, hideText, speed, saveToFiles, fullScreen, edit, copy, share
+        case reply, thread, showText, hideText, speed, saveToFiles, fullScreen, edit, copy, addFact, share
+        case saveToPhotos
         case safety, back, report, block, unblock
+        /// A row of the save page: the n-th choice for its destination.
+        case saveChoice(Int)
     }
 
     /// Which page the menu is showing.
@@ -220,13 +280,19 @@ struct MessageContextMenu: View {
     /// the panel from `size(...)` BEFORE this view lays out, so a page it
     /// cannot see is a panel placed for one row count and drawn with
     /// another.
-    enum Page: Hashable { case main, safety }
+    enum Page: Hashable {
+        case main, safety
+        /// The save page (#138): which of the message's attachments to save
+        /// there, when it has more than one.
+        case save(AttachmentSaving.Destination)
+    }
 
     private static func items(
         canReply: Bool, canViewThread: Bool, canOpenFullScreen: Bool, canEdit: Bool,
         canCopy: Bool, canReport: Bool, blockState: BlockState?, page: Page,
         isRecording: Bool = false, transcriptRow: TranscriptStore.MenuRow? = nil,
-        offersSpeed: Bool = false
+        offersSpeed: Bool = false, canAddFact: Bool = false,
+        canShare: Bool = true, photoTargets: Int = 0, fileTargets: Int = 0
     ) -> [Item] {
         let hasSafety = canReport || blockState != nil
         switch page {
@@ -249,10 +315,20 @@ struct MessageContextMenu: View {
                 if canOpenFullScreen { items.append(.fullScreen) }
                 if canEdit { items.append(.edit) }
                 if canCopy { items.append(.copy) }
-                items.append(.share)
+                if canAddFact { items.append(.addFact) }
+                if canShare { items.append(.share) }
+                // Saving (#138): every attachment with a file, not only a
+                // recording's. Photos first, where Photos takes it — it is
+                // where a phone keeps pictures.
+                if photoTargets > 0 { items.append(.saveToPhotos) }
+                if fileTargets > 0 { items.append(.saveToFiles) }
             }
             if hasSafety { items.append(.safety) }
             return items
+        case .save(let destination):
+            // `back` first, as on the Safety page.
+            let count = destination == .photos ? photoTargets : fileTargets
+            return [.back] + (0..<count).map(Item.saveChoice)
         case .safety:
             // `back` first: on a page reached by a tap, the way out is the
             // first thing to find, and it keeps the two destructive rows
@@ -276,12 +352,15 @@ struct MessageContextMenu: View {
     /// a row the body draws and this does not count mis-places the whole
     /// panel with no error anywhere.
     ///
-    /// The maximum is SIX rows: `canEdit` requires the message to be the
-    /// reader's own and `canReport`/`blockState` require it not to be, so
-    /// Edit can never coexist with Report or Block — and a recording offers
-    /// none of Edit, Copy or Share: Reply, View thread, Show text, then
-    /// Playback speed (voice) or Open Full Screen (video), Save to Files and
-    /// Safety.
+    /// The main page has at most EIGHT rows: `canEdit` requires the message
+    /// to be the reader's own and `canReport`/`blockState` require it not to
+    /// be, so Edit can never coexist with Report or Block — and a recording
+    /// offers none of Edit, Copy or Share: Reply, View thread, Show text,
+    /// then Playback speed (voice) or Open Full Screen (video), Save to Files
+    /// and Safety. A photo with words reaches eight: Reply, View thread,
+    /// Edit or Safety, Copy, Add to Family Facts, Share, Save to Photos and
+    /// Save to Files (#138). The save page is Back and one row per
+    /// attachment.
     static func size(
         canReply: Bool,
         canViewThread: Bool = false,
@@ -293,14 +372,20 @@ struct MessageContextMenu: View {
         page: Page = .main,
         isRecording: Bool = false,
         transcriptRow: TranscriptStore.MenuRow? = nil,
-        offersSpeed: Bool = false
+        offersSpeed: Bool = false,
+        canAddFact: Bool = false,
+        canShare: Bool = true,
+        photoTargets: Int = 0,
+        fileTargets: Int = 0
     ) -> CGSize {
         let n = CGFloat(
             items(
                 canReply: canReply, canViewThread: canViewThread,
                 canOpenFullScreen: canOpenFullScreen, canEdit: canEdit,
                 canCopy: canCopy, canReport: canReport, blockState: blockState, page: page,
-                isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed
+                isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed,
+                canAddFact: canAddFact, canShare: canShare,
+                photoTargets: photoTargets, fileTargets: fileTargets
             ).count)
         return CGSize(width: menuWidth, height: rowHeight * n + (n - 1))
     }
@@ -310,7 +395,9 @@ struct MessageContextMenu: View {
             canReply: canReply, canViewThread: canViewThread,
             canOpenFullScreen: canOpenFullScreen, canEdit: canEdit,
             canCopy: canCopy, canReport: canReport, blockState: blockState, page: page,
-            isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed)
+            isRecording: isRecording, transcriptRow: transcriptRow, offersSpeed: offersSpeed,
+            canAddFact: canAddFact, canShare: canShare,
+            photoTargets: photoChoices.count, fileTargets: fileChoices.count)
         return VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element) { index, item in
                 self.row(for: item)
@@ -359,8 +446,37 @@ struct MessageContextMenu: View {
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
             .accessibilityLabel(Text(String(localized: "Playback speed, \(speedLabel)")))
+        case .saveToPhotos:
+            row("Save to Photos", systemImage: "photo.badge.arrow.down", action: { save(to: .photos) })
         case .saveToFiles:
-            row("Save to Files", systemImage: "folder", action: onSaveToFiles)
+            row("Save to Files", systemImage: "folder", action: { save(to: .files) })
+        case .saveChoice(let index):
+            if case .save(let destination) = page {
+                let choices = destination == .photos ? photoChoices : fileChoices
+                if choices.indices.contains(index) {
+                    let choice = choices[index]
+                    // The label is a file's own name, or a kind word and a
+                    // number already in the reader's language — VERBATIM,
+                    // never looked up again.
+                    Button {
+                        onSave(choice, destination)
+                    } label: {
+                        Label {
+                            Text(verbatim: choice.label)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } icon: {
+                            Image(systemName: choice.systemImage)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .frame(height: Self.rowHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                }
+            }
         case .fullScreen:
             row(
                 "Open Full Screen", systemImage: "arrow.up.left.and.arrow.down.right",
@@ -369,10 +485,9 @@ struct MessageContextMenu: View {
             row("Edit", systemImage: "pencil", action: onEdit)
         case .copy:
             row("Copy", systemImage: "doc.on.doc", action: onCopy)
+        case .addFact:
+            row("Add to Family Facts", systemImage: "lightbulb", action: onAddFact)
         case .share:
-            // Share covers saving too: the sheet's own "Save Image" /
-            // "Save Video" put it in the library, and "Save to Files" puts
-            // it anywhere else. A second row would be the same action.
             row("Share", systemImage: "square.and.arrow.up", action: onShare)
         case .safety:
             // Groups Report and Block one level down. The label is a
@@ -394,6 +509,17 @@ struct MessageContextMenu: View {
             row("Block", systemImage: "hand.raised", action: onBlock, isDestructive: true)
         case .unblock:
             row("Unblock", systemImage: "hand.raised.slash", action: onUnblock)
+        }
+    }
+
+    /// One of the save rows: straight to `onSave` when there is one thing to
+    /// save, the save page when there are several.
+    private func save(to destination: AttachmentSaving.Destination) {
+        let choices = destination == .photos ? photoChoices : fileChoices
+        if choices.count == 1, let only = choices.first {
+            onSave(only, destination)
+        } else if choices.count > 1 {
+            onPage(.save(destination))
         }
     }
 

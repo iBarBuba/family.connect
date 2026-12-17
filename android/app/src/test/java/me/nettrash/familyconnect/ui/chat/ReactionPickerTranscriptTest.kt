@@ -123,6 +123,7 @@ class ReactionPickerTranscriptTest {
                     transcripts = transcripts,
                     onOpenFullScreen = onOpenFullScreen,
                     myUserId = ME,
+                    reactionExtras = emptyList(),
                     onPick = {},
                     onMore = {},
                     onReply = {},
@@ -130,7 +131,7 @@ class ReactionPickerTranscriptTest {
                     onClosePoll = {},
                     onCopy = {},
                     onShare = {},
-                    onSave = {},
+                    onAttachmentAction = { _, _ -> },
                     onReport = {},
                     onToggleBlock = {},
                     blockedUserIds = emptySet(),
@@ -177,24 +178,28 @@ class ReactionPickerTranscriptTest {
 
     /**
      * CROSS-CLIENT PARITY (#79, the approved design's menu): a voice message's
-     * menu is Reply, Show text, Playback speed, Save — no Copy, no Edit, NO
-     * SHARE — in the order iOS, the Mac, Windows and the web draw it.
+     * menu is Reply, Show text, Playback speed, Save to… — no Copy, no Edit,
+     * NO SHARE — in the order iOS, the Mac, Windows and the web draw it.
      */
     @Test
     fun theVoiceMessagesMenuIsTheOtherClientsMenu() {
         showPopup(voice, transcripts())
-        assertThat(rowsInOrder("Reply", "Show text", "Playback speed", "Save", "Share", "Copy", "Edit"))
-            .containsExactly("Reply", "Show text", "Playback speed", "Save")
+        assertThat(rowsInOrder("Reply", "Show text", "Playback speed", "Save to…", "Share", "Copy", "Edit"))
+            .containsExactly("Reply", "Show text", "Playback speed", "Save to…")
             .inOrder()
     }
 
-    /** A video message's: Save BEFORE Open full screen, and no Share — as on iOS, Windows and the web. */
+    /**
+     * A video message's: Save to… BEFORE Open full screen, never the gallery
+     * (it is a recording), and Share after (#138) — its full-screen viewer
+     * always had Share.
+     */
     @Test
     fun theVideoMessagesMenuIsTheOtherClientsMenu() {
         showPopup(circle, transcripts(), onOpenFullScreen = {})
         assertThat(
-            rowsInOrder("Reply", "Show text", "Playback speed", "Save to gallery", "Open full screen", "Share", "Copy"),
-        ).containsExactly("Reply", "Show text", "Save to gallery", "Open full screen").inOrder()
+            rowsInOrder("Reply", "Show text", "Playback speed", "Save to gallery", "Save to…", "Open full screen", "Share", "Copy"),
+        ).containsExactly("Reply", "Show text", "Save to…", "Open full screen", "Share").inOrder()
     }
 
     /**
@@ -208,7 +213,7 @@ class ReactionPickerTranscriptTest {
         showPopup(voice, transcripts(), body = "for grandma")
         compose.onNodeWithText("Copy").assertExists()
         compose.onNodeWithText("Share").assertExists()
-        compose.onNodeWithText("Save").assertExists()
+        compose.onNodeWithText("Save to…").assertExists()
         compose.onNodeWithText("Save to gallery").assertDoesNotExist()
         compose.onNodeWithText("Show text").assertDoesNotExist()
         compose.onNodeWithText("Playback speed").assertDoesNotExist()

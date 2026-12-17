@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.combine
 import me.nettrash.familyconnect.data.repo.FamilyRepository
 import me.nettrash.familyconnect.data.repo.FamilyStatus
 import me.nettrash.familyconnect.data.settings.SettingsRepository
+import me.nettrash.familyconnect.util.FamilyFacts
 import me.nettrash.familyconnect.util.GreetingPlaces
 import me.nettrash.familyconnect.util.MemberCap
 import javax.inject.Inject
@@ -205,6 +206,20 @@ class FamilyAdminViewModel @Inject constructor(
          * Opens on [greetingPlaces], or one empty field when there are none.
          */
         val placeFields: List<String> = GreetingPlaces.fieldsFor(emptyList()),
+        /**
+         * The owner's instructions for the family's assistant, as the SERVER
+         * kept them (`ai_instructions`, docs/protocol.md, "The family's own
+         * assistant"); `""` is none. Every member reads them.
+         */
+        val aiInstructions: String = "",
+        /** Whether this server sends the instructions (`assistant.instructions`); the field is HIDDEN without it. */
+        val assistantInstructions: Boolean = false,
+        /** "Use the family's facts" (`ai_facts`): FALSE by default, bound to no other switch. */
+        val aiFacts: Boolean = false,
+        /** "Who can add facts" (`ai_facts_editors`): `"owner"` or `"members"`. */
+        val aiFactsEditors: String = FamilyFacts.OWNER_ONLY,
+        /** Whether this server keeps facts (`assistant.facts`); the facts controls are HIDDEN without it. */
+        val assistantFacts: Boolean = false,
         /** The owner's own cap, or null for none of their own. */
         val maxMembers: Int? = null,
         /**
@@ -389,6 +404,11 @@ class FamilyAdminViewModel @Inject constructor(
                         assistantLookups = AssistantLookups.providers(mine.assistant?.lookups),
                         greetingWeather = mine.assistant?.greetingWeather == true,
                         greetingPlaces = mine.family.places,
+                        aiInstructions = mine.family.aiInstructions,
+                        assistantInstructions = mine.assistant?.instructions == true,
+                        aiFacts = mine.family.aiFacts,
+                        aiFactsEditors = mine.family.aiFactsEditors,
+                        assistantFacts = mine.assistant?.facts == true,
                         // A reload must not throw away what the owner is
                         // typing: the fields follow the server only while
                         // they still say what it had.
@@ -759,6 +779,57 @@ class FamilyAdminViewModel @Inject constructor(
                     _state.update { it.copy(busy = false, error = appContext.getString(R.string.e_unreachable)) }
             }
         }
+    }
+
+    // -- The family's own assistant ----------------------------------------------
+    // docs/protocol.md, "The family's own assistant". Each a single-field
+    // PATCH, and each shows the server's answer rather than the request.
+
+    /** The instructions, whole — `""` clears them. Already as the server will keep them. */
+    fun setAiInstructions(text: String) = patchAssistant {
+        familyRepository.setAiInstructions(text).also { result ->
+            if (result is ApiResult.Ok) _state.update { it.copy(aiInstructions = result.value.family.aiInstructions) }
+        }
+    }
+
+    fun setAiFacts(enabled: Boolean) = patchAssistant {
+        familyRepository.setAiFacts(enabled).also { result ->
+            if (result is ApiResult.Ok) _state.update { it.copy(aiFacts = result.value.family.aiFacts) }
+        }
+    }
+
+    fun setAiFactsEditors(editors: String) = patchAssistant {
+        familyRepository.setAiFactsEditors(editors).also { result ->
+            if (result is ApiResult.Ok) _state.update { it.copy(aiFactsEditors = result.value.family.aiFactsEditors) }
+        }
+    }
+
+    /**
+     * Busy while [call] runs, and its failure said as the other assistant
+     * switches say theirs: the server's message, else a sentence of ours.
+     */
+    private fun patchAssistant(call: suspend () -> ApiResult<*>) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
+            val result = call()
+            _state.update {
+                it.copy(
+                    busy = false,
+                    error = when (result) {
+                        is ApiResult.Ok -> null
+                        is ApiResult.HttpError -> instructionsRefusal(result)
+                        is ApiResult.NetworkError -> appContext.getString(R.string.e_unreachable)
+                    },
+                )
+            }
+        }
+    }
+
+    /** A refused write, in words: the protocol's codes first, then the server's message. */
+    private fun instructionsRefusal(result: ApiResult.HttpError): String = when {
+        result.isTransient -> appContext.getString(R.string.e_unreachable)
+        result.code == "validation" -> appContext.getString(R.string.e_instructions_too_long)
+        else -> result.message ?: appContext.getString(R.string.e_server_refused)
     }
 
     // -- The greeting's weather places ------------------------------------------

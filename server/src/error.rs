@@ -164,6 +164,20 @@ pub mod codes {
     pub const PACK_ITEM_TOO_LARGE: &str = "pack_item_too_large";
     pub const PACK_ITEM_NOT_FOUND: &str = "pack_item_not_found";
     pub const NOT_PACK_ITEM_AUTHOR: &str = "not_pack_item_author";
+    /// The family's own assistant (docs/protocol.md, "The family's own
+    /// assistant"). `facts_unavailable` is a fact about the SERVER, a 403
+    /// like `pictures_unavailable`: no `[ai.embeddings]`, so no fact can be
+    /// added, and a client checks `assistant.facts` before it offers to.
+    pub const FACTS_UNAVAILABLE: &str = "facts_unavailable";
+    /// The every-family ceiling, `[limits] max_assistant_facts` — a 409 like
+    /// `pack_full`. A PAID family's own, lower one is
+    /// `facts_allowance_used`.
+    pub const FACTS_FULL: &str = "facts_full";
+    /// A paid family keeps the facts it has; it cannot add past its
+    /// allowance. A 403 like the other allowances.
+    pub const FACTS_ALLOWANCE_USED: &str = "facts_allowance_used";
+    pub const FACT_NOT_FOUND: &str = "fact_not_found";
+    pub const NOT_FACT_AUTHOR: &str = "not_fact_author";
     pub const INVALID_EMOJI: &str = "invalid_emoji";
     pub const INVALID_PAGINATION: &str = "invalid_pagination";
     pub const DEVICE_NOT_FOUND: &str = "device_not_found";

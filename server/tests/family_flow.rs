@@ -1336,6 +1336,14 @@ async fn the_owner_decides_whether_a_mention_sees_the_family_chats_history() {
             // empty by default (protocol.md, "Today's weather, for places
             // the owner chose").
             "greeting_places": [],
+            // And the family's own assistant: the owner's instructions,
+            // empty until written; the eighth switch, off by default like
+            // every disclosure switch; and who may add facts, the owner
+            // until the owner says otherwise (protocol.md, "The family's own
+            // assistant").
+            "ai_instructions": "",
+            "ai_facts": false,
+            "ai_facts_editors": "owner",
             // And the ceiling in force, always present: the operator's, on a
             // server that does not charge (protocol.md, "Paid families").
             "member_ceiling": 50,
@@ -1371,6 +1379,9 @@ async fn the_owner_decides_whether_a_mention_sees_the_family_chats_history() {
             "ai_transcripts": false,
             "ai_lookups": false,
             "greeting_places": [],
+            "ai_instructions": "",
+            "ai_facts": false,
+            "ai_facts_editors": "owner",
             "member_ceiling": 50,
         }),
         "and the whole object again with a cap — one key more, nothing else moved"

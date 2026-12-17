@@ -330,6 +330,9 @@ struct ConversationView: View {
         /// already says what it is busy with.
         case working(String)
         case failed(String)
+        /// A save that finished (#138): "Saved to Photos", "Saved to
+        /// Files". It goes by itself after a moment (`confirm`).
+        case done(String)
 
         /// Whether this state closes the attachment doors — the pure
         /// rule behind `composerIsBusy`, split out so it can be tested.
@@ -338,7 +341,7 @@ struct ConversationView: View {
         var blocksComposer: Bool {
             switch self {
             case .preparing, .uploading: return true
-            case .idle, .working, .failed: return false
+            case .idle, .working, .failed, .done: return false
             }
         }
     }
@@ -370,9 +373,11 @@ struct ConversationView: View {
     @State private var fullPickerDetent: PresentationDetent = .medium
     /// Text handed to the share sheet, nil while it is closed.
     @State private var shareText: ShareText?
+    /// A message's words on their way to the family's facts (#166).
+    @State private var addingFact: FamilyFactDraft?
     /// An attachment (and any caption) handed to the share sheet.
     @State private var sharePayload: SharePayload?
-    /// A recording on its way to "Save to Files" (#79).
+    /// An attachment on its way to "Save to Files" (#138; recordings #79).
     @State private var exportFile: ExportFile?
 
     /// Media that is prepared and waiting for the user to press Send —
@@ -589,7 +594,7 @@ struct ConversationView: View {
         let media = AttachmentAlbum.media(of: message.attachments)
         guard !media.isEmpty else { return }
         NowPlaying.shared.pauseAll()
-        viewingAlbum = AttachmentAlbum(items: media, index: 0)
+        viewingAlbum = AttachmentAlbum(items: media, index: 0, sentAt: message.createdAt)
     }
 
     /// The server id the "N new messages" rule is drawn above, and the
@@ -1004,8 +1009,11 @@ struct ConversationView: View {
         .sheet(item: $shareText) { share in
             ShareSheet(text: share.text)
         }
+        .sheet(item: $addingFact) { draft in
+            FamilyFactAddSheet(draft: draft)
+        }
         .sheet(item: $exportFile) { file in
-            FileExportPicker(url: file.url)
+            FileExportPicker(url: file.url, onExported: { report(.savedToFiles) })
                 .ignoresSafeArea()
         }
         .sheet(item: $sharePayload) { payload in
@@ -1024,7 +1032,8 @@ struct ConversationView: View {
                 fullPickerTarget = nil
                 Task {
                     guard target.account == ReactionRecents.Account.current else { return }
-                    await coordinator.toggleReaction(localID: target.localID, emoji: emoji)
+                    await coordinator.toggleReaction(
+                        localID: target.localID, emoji: emoji, countsUse: true)
                 }
             }
             .presentationDetents([.medium, .large], selection: $fullPickerDetent)
@@ -1384,7 +1393,8 @@ struct ConversationView: View {
                         // viewer pages through the rest.
                         let media = AttachmentAlbum.media(of: message.attachments)
                         let index = media.firstIndex { $0.id == attachment.id } ?? 0
-                        viewingAlbum = AttachmentAlbum(items: media, index: index)
+                        viewingAlbum = AttachmentAlbum(
+                            items: media, index: index, sentAt: message.createdAt)
                     }
                 },
                 onVote: { optionID in
@@ -3046,6 +3056,12 @@ struct ConversationView: View {
                     Text(reason)
                         .font(.caption)
                         .foregroundStyle(.red)
+                case .done(let message):
+                    Image(systemName: "checkmark.circle")
+                        .foregroundStyle(.green)
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 case .idle:
                     EmptyView()
                 }
@@ -3054,7 +3070,9 @@ struct ConversationView: View {
             if composerNotice != nil {
                 // The microphone's denial points at the one place it can be
                 // turned back on (S2.2).
-                if noticeOpensSettings, composerNotice == AudioRecorder.message(for: .microphoneDenied),
+                if noticeOpensSettings,
+                   composerNotice == AudioRecorder.message(for: .microphoneDenied)
+                    || composerNotice == AttachmentExport.Outcome.photosDenied.message,
                    let settings = URL(string: UIApplication.openSettingsURLString) {
                     Button("Open Settings") {
                         UIApplication.shared.open(settings)
@@ -3097,22 +3115,56 @@ struct ConversationView: View {
             onPickedFiles: stagePickedFiles,
             onCapturedPhoto: stageCapturedPhoto,
             onCapturedVideo: stageCapturedVideo,
-            onImportFailed: { mediaState = .failed(String(localized: "Couldn't read that file.")) },
-            onShareAttachment: { shareAttachment($0, caption: "") })
+            onImportFailed: { mediaState = .failed(String(localized: "Couldn't read that file.")) })
     }
 
-    /// "Save to Files" on a voice or video message (#79): the recording
-    /// itself, downloaded if it has to be, handed to the system's own
-    /// export picker as a copy.
-    func saveToFiles(_ attachment: AttachmentDTO) {
+    /// Save one of a message's attachments from its menu (#138; a
+    /// recording's "Save to Files" since #79): downloaded if it has to be,
+    /// under its saved name, then put in Photos or handed to the system's
+    /// own export picker as a copy. The strip says how it went.
+    func save(_ attachment: AttachmentDTO, to destination: AttachmentSaving.Destination, of message: MessageEntity) {
+        let name = AttachmentSaving.fileName(
+            for: attachment, in: message.attachmentList, sentAt: message.createdAt)
         Task {
-            mediaState = .working(String(localized: "Preparing…"))
-            guard let url = await coordinator.localFileURL(for: attachment) else {
-                mediaState = .failed(String(localized: "Couldn't download that to share."))
+            mediaState = .working(
+                destination == .photos ? String(localized: "Saving…") : String(localized: "Preparing…"))
+            guard let url = await coordinator.localFileURL(for: attachment, named: name) else {
+                report(.notDownloaded)
                 return
             }
+            switch destination {
+            case .photos:
+                report(await AttachmentExport.saveToPhotos(fileAt: url, attachment: attachment))
+            case .files:
+                mediaState = .idle
+                exportFile = ExportFile(url: url)
+            }
+        }
+    }
+
+    /// How a save went, in the strip: a success for a moment, a failure
+    /// until dismissed, and a refused Photos with the way to Settings.
+    private func report(_ outcome: AttachmentExport.Outcome) {
+        switch outcome {
+        case .savedToPhotos, .savedToFiles:
+            confirm(outcome.message)
+        case .photosDenied:
             mediaState = .idle
-            exportFile = ExportFile(url: url)
+            composerNotice = outcome.message
+            noticeOpensSettings = true
+        case .notDownloaded, .failed:
+            mediaState = .failed(outcome.message)
+        }
+    }
+
+    /// Show a finished save, then clear it — unless something else has
+    /// taken the strip in the meantime.
+    private func confirm(_ message: String) {
+        let shown = MediaSendState.done(message)
+        mediaState = shown
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if mediaState == shown { mediaState = .idle }
         }
     }
 
@@ -3562,14 +3614,25 @@ struct ConversationView: View {
                     } else if message.serverID != nil {
                         // Reacting needs a server message id to PUT against.
                         let mine = message.reactionList.first { $0.userID == currentUserID }?.emoji
-                        let emojis = capsuleEmojis(mine: mine)
-                        let capsuleSize = ReactionCapsule.size(emojiCount: emojis.count)
+                        // The reader's habits join the quick set (#135).
+                        // Read here, as the capsule opens: it is drawn only
+                        // while one bubble is pressed.
+                        let extras = ReactionRecents.Account.current
+                            .map { ReactionUsage().quickExtras(for: $0) } ?? []
+                        let emojis = MessagePresentation.capsuleEmojis(mine: mine, extras: extras)
+                        // Up to eleven emoji no longer fit a phone, so the
+                        // capsule is as wide as the screen allows and
+                        // scrolls inside that (see ReactionCapsule).
+                        let capsuleWidth = proxy.size.width - Self.floatingMenuMargin * 2
+                        let capsuleSize = ReactionCapsule.size(
+                            emojiCount: emojis.count, maxWidth: capsuleWidth)
                         floatingMenu(size: capsuleSize, over: rect, in: proxy) {
                             ReactionCapsule(
                                 emojis: emojis,
                                 selected: mine,
+                                maxWidth: capsuleWidth,
                                 onPick: { emoji in
-                                    toggleReaction(localID: localID, emoji: emoji)
+                                    toggleReaction(localID: localID, emoji: emoji, countsUse: true)
                                     dismissReactionPicker()
                                 },
                                 onMore: {
@@ -3640,6 +3703,24 @@ struct ConversationView: View {
                         let transcriptRow: TranscriptStore.MenuRow? = isRecording
                             ? attachment.flatMap { recordingTranscriptRow(for: $0, message: message) }
                             : nil
+                        // "Add to Family Facts" (#166): the message's words,
+                        // for somebody who may add a fact in this family.
+                        let canAddFact = FamilyFacts.offers(
+                            snapshot,
+                            serverFacts: AppSettings.assistantFacts,
+                            isOwner: session.isOwner,
+                            editors: session.family?.aiFactsEditors ?? "owner")
+                        // Saving (#138): every attachment with a file, to
+                        // Photos where Photos takes it. A recording keeps
+                        // its one Save to Files (#79).
+                        let attachments = message.attachmentList
+                        let photoChoices = isRecording
+                            ? [] : AttachmentSaving.choices(attachments, to: .photos)
+                        let fileChoices = AttachmentSaving.choices(attachments, to: .files)
+                        // Nothing to share: no words and nothing with a
+                        // file — a location on its own.
+                        let canShare = !message.body.isEmpty
+                            || AttachmentSaving.shareTarget(attachments) != nil
                         let menuSize = MessageContextMenu.size(
                             canReply: canReply,
                             canViewThread: canViewThread,
@@ -3651,7 +3732,11 @@ struct ConversationView: View {
                             page: menuPage,
                             isRecording: isRecording,
                             transcriptRow: transcriptRow,
-                            offersSpeed: isVoice)
+                            offersSpeed: isVoice,
+                            canAddFact: canAddFact,
+                            canShare: canShare,
+                            photoTargets: photoChoices.count,
+                            fileTargets: fileChoices.count)
                         floatingMenu(
                             size: menuSize,
                             over: rect,
@@ -3680,12 +3765,15 @@ struct ConversationView: View {
                                 },
                                 onShare: {
                                     dismissReactionPicker()
-                                    if let attachment {
+                                    if let shared = AttachmentSaving.shareTarget(message.attachmentList) {
                                         // The file, plus the caption when
                                         // there is one — sharing a photo's
                                         // empty body would share nothing.
-                                        shareAttachment(attachment, caption: message.body)
+                                        shareAttachment(shared, caption: message.body)
                                     } else {
+                                        // Words alone — and a location,
+                                        // which has no file to hand over
+                                        // (#138), shares its caption.
                                         shareText = ShareText(text: message.body)
                                     }
                                 },
@@ -3712,12 +3800,20 @@ struct ConversationView: View {
                                     }
                                 },
                                 onSpeed: { VoicePlaybackSpeed.shared.cycle() },
-                                onSaveToFiles: {
+                                photoChoices: photoChoices,
+                                fileChoices: fileChoices,
+                                onSave: { choice, destination in
                                     dismissReactionPicker()
-                                    if let attachment { saveToFiles(attachment) }
+                                    save(choice.attachment, to: destination, of: message)
                                 },
+                                canShare: canShare,
                                 canEdit: canEdit,
                                 canCopy: canCopy,
+                                canAddFact: canAddFact,
+                                onAddFact: {
+                                    dismissReactionPicker()
+                                    addingFact = FamilyFactDraft(message: message.body)
+                                },
                                 canReport: canReport,
                                 reportsAssistant: canReportAssistant,
                                 blockState: blockState,
@@ -3758,6 +3854,12 @@ struct ConversationView: View {
         }
     }
 
+    /// The gap a floating menu keeps from the screen's edges. Named
+    /// because the capsule's width is limited by it BEFORE `floatingMenu`
+    /// places it (#135) — the horizontal clamp there assumes a menu that
+    /// fits between the two margins.
+    private static let floatingMenuMargin: CGFloat = 8
+
     /// Places one floating menu of a known size against the pressed
     /// bubble's rect: above it (below when the bubble hugs the top
     /// edge), centered on it but clamped inside the horizontal bounds,
@@ -3771,7 +3873,7 @@ struct ConversationView: View {
         atCenterY explicitY: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        let margin: CGFloat = 8
+        let margin = Self.floatingMenuMargin
         let placeBelow = explicitY != nil
             ? explicitY! > rect.midY
             : rect.minY - size.height - margin < proxy.safeAreaInsets.top + margin
@@ -3826,17 +3928,6 @@ struct ConversationView: View {
             return capsuleBottom + gap + menu.height / 2
         }
         return max(margin + menu.height / 2, capsuleTop - gap - menu.height / 2)
-    }
-
-    /// The capsule's items: the quick set, plus the user's current
-    /// reaction appended when it is not a quick one — so it is always
-    /// visible and can be tapped off.
-    private func capsuleEmojis(mine: String?) -> [String] {
-        var emojis = MessagePresentation.quickReactions
-        if let mine, !emojis.contains(mine) {
-            emojis.append(mine)
-        }
-        return emojis
     }
 
     /// Apply an edit. The field is cleared only once the server has taken
@@ -4031,8 +4122,10 @@ struct ConversationView: View {
         replyStartedFromHistory = false
     }
 
-    private func toggleReaction(localID: String, emoji: String) {
-        Task { await coordinator.toggleReaction(localID: localID, emoji: emoji) }
+    private func toggleReaction(localID: String, emoji: String, countsUse: Bool = false) {
+        Task {
+            await coordinator.toggleReaction(localID: localID, emoji: emoji, countsUse: countsUse)
+        }
     }
 
     private func loadOlder(proxy: ScrollViewProxy) {
@@ -4559,7 +4652,6 @@ private struct AttachmentSurfaces: ViewModifier {
     let onCapturedPhoto: (Data) -> Void
     let onCapturedVideo: (URL) -> Void
     let onImportFailed: () -> Void
-    let onShareAttachment: (AttachmentDTO) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -4588,7 +4680,7 @@ private struct AttachmentSurfaces: ViewModifier {
             }
             .quickLookPreview($previewedFile)
             .fullScreenCover(item: $viewingAlbum) { album in
-                AttachmentViewer(album: album, onShare: onShareAttachment)
+                AttachmentViewer(album: album)
             }
             .sheet(item: $viewingSticker) { sticker in
                 StickerViewer(attachment: sticker)

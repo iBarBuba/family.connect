@@ -692,6 +692,20 @@ pub struct FamilyDto {
     /// absence is the family being covered (again).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete_at: Option<String>,
+    /// The owner's instructions for the assistant (docs/protocol.md, "The family's own
+    /// assistant"): at most 2 000 characters, sent with every question asked in this family, and
+    /// readable by every member. ABSENT on a server that predates them; `""` is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_instructions: Option<String>,
+    /// The owner's switch for the family's facts: with it on, the few facts closest to each
+    /// question go to the assistant with it. Off by default; an older server omits it, which reads
+    /// as false.
+    #[serde(default)]
+    pub ai_facts: bool,
+    /// Who may add facts: `"owner"` (the default) or `"members"`. Anything else, and absent, is the
+    /// owner alone (`family_facts::editors`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_facts_editors: Option<String>,
 }
 
 impl Default for FamilyDto {
@@ -716,6 +730,9 @@ impl Default for FamilyDto {
             member_ceiling: None,
             plan: None,
             delete_at: None,
+            ai_instructions: None,
+            ai_facts: false,
+            ai_facts_editors: None,
         }
     }
 }
@@ -875,6 +892,43 @@ pub struct AssistantDto {
     /// Bound to no family switch, `ai_lookups` included.
     #[serde(default)]
     pub greeting_weather: bool,
+    /// Whether this server takes the family's instructions for the assistant (docs/protocol.md,
+    /// "The family's own assistant") — the owner's field is drawn only then. Absent on an older
+    /// server, which reads as false.
+    #[serde(default)]
+    pub instructions: bool,
+    /// Whether this server keeps the family's facts: the owner's switch, the editors' choice and
+    /// the Family Facts list are drawn only then. Absent on an older server, which reads as false.
+    #[serde(default)]
+    pub facts: bool,
+}
+
+/// One of the family's facts (docs/protocol.md, "The family's own assistant"): the words as the
+/// server KEPT them, who added them, and when.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AssistantFactDto {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default, deserialize_with = "wire::text")]
+    pub text: String,
+    #[serde(default)]
+    pub added_by: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+}
+
+/// `GET …/assistant/facts`: every fact, oldest first. Not paged — a family keeps at most the
+/// server's ceiling.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AssistantFactsResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facts: Option<Vec<AssistantFactDto>>,
+}
+
+/// `POST …/assistant/facts`: the fact as the server kept it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AssistantFactResponse {
+    pub fact: AssistantFactDto,
 }
 
 /// `POST /me/assistant-consent` — this member's own answer to the assistant question, and nobody
@@ -944,6 +998,15 @@ pub struct FamilyPatch {
     /// weather, for places the owner chose").
     #[serde(default)]
     pub greeting_places: Option<Vec<String>>,
+    /// The owner's instructions, REPLACING what is stored: `""` clears them and `None` (the
+    /// default) leaves them alone — sent whole, never `null`.
+    #[serde(default)]
+    pub ai_instructions: Option<String>,
+    #[serde(default)]
+    pub ai_facts: Option<bool>,
+    /// `"owner"` or `"members"` (`fc_text::facts::{OWNER_ONLY, EVERY_MEMBER}`).
+    #[serde(default)]
+    pub ai_facts_editors: Option<String>,
     /// Send `"max_members": null` — clear the cap, rather than leave it alone.
     #[serde(skip)]
     pub clears_cap: bool,
@@ -975,6 +1038,9 @@ impl Serialize for FamilyPatch {
         put(&mut map, "ai_lookups", &self.ai_lookups)?;
         // A list or nothing: `null` is `validation` for this key, and `[]` is how it is cleared.
         put(&mut map, "greeting_places", &self.greeting_places)?;
+        put(&mut map, "ai_instructions", &self.ai_instructions)?;
+        put(&mut map, "ai_facts", &self.ai_facts)?;
+        put(&mut map, "ai_facts_editors", &self.ai_facts_editors)?;
         map.end()
     }
 }

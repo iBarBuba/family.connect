@@ -381,7 +381,12 @@ pub(super) async fn run(
         .into_iter()
         .filter_map(|w| w.downcast::<gtk::Window>().ok())
         .collect();
-    act(main, "win.message-save", Some(&seeded.file.to_variant()));
+    // Which attachment, too (#186): the message's id and the file's.
+    act(
+        main,
+        "win.message-save",
+        Some(&(seeded.file, FILE).to_variant()),
+    );
     let chooser = || {
         gtk::Window::list_toplevels()
             .into_iter()

@@ -67,7 +67,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.OutlinedTextField
 import me.nettrash.familyconnect.ui.components.readableColumn
 import me.nettrash.familyconnect.R
 import me.nettrash.familyconnect.ui.familyadmin.BirthdayDialog
@@ -92,10 +91,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.toClipEntry
@@ -113,6 +109,7 @@ import me.nettrash.familyconnect.ui.chat.AssistantLookups
 import me.nettrash.familyconnect.ui.components.Avatar
 import me.nettrash.familyconnect.ui.components.DestructiveTextButton
 import me.nettrash.familyconnect.ui.components.ErrorCard
+import me.nettrash.familyconnect.ui.components.PasswordField
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -212,7 +209,7 @@ fun SettingsScreen(
 
             // -- Profile ----------------------------------------------------
             ListItem(
-                headlineContent = { Text(state.displayName ?: "") },
+                content = { Text(state.displayName ?: "") },
                 supportingContent = {
                     Text(
                         text = "@${state.username ?: ""} · ${state.serverUrl ?: ""}",
@@ -240,7 +237,7 @@ fun SettingsScreen(
                 },
             )
             ListItem(
-                headlineContent = {
+                content = {
                     Text(
                         stringResource(
                             if (state.avatarVersion > 0) R.string.s_change_photo else R.string.s_add_photo,
@@ -265,7 +262,7 @@ fun SettingsScreen(
             // month only: there is no year to give and no age to show
             // (docs/protocol.md, "Birthdays").
             ListItem(
-                headlineContent = { Text(stringResource(R.string.s_birthday)) },
+                content = { Text(stringResource(R.string.s_birthday)) },
                 supportingContent = {
                     Text(
                         state.birthday
@@ -284,7 +281,7 @@ fun SettingsScreen(
             )
             if (state.avatarVersion > 0) {
                 ListItem(
-                    headlineContent = {
+                    content = {
                         Text(stringResource(R.string.s_remove_photo), color = MaterialTheme.colorScheme.error)
                     },
                     leadingContent = {
@@ -314,7 +311,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                 )
                 ListItem(
-                    headlineContent = { Text(familyName) },
+                    content = { Text(familyName) },
                     leadingContent = {
                         Icon(
                             Icons.Outlined.Groups,
@@ -336,7 +333,7 @@ fun SettingsScreen(
                     }
                     ListItem(
                         overlineContent = { Text(stringResource(R.string.s_invite_code)) },
-                        headlineContent = {
+                        content = {
                             Text(
                                 text = code,
                                 fontFamily = FontFamily.Monospace,
@@ -384,7 +381,7 @@ fun SettingsScreen(
                 // removal are — and the screen hides those for members.
                 run {
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(
                                 stringResource(
                                     if (state.isOwner) R.string.s_manage_family else R.string.s_family_members,
@@ -424,7 +421,7 @@ fun SettingsScreen(
                 // Every member, not just the owner (protocol.md, "Family
                 // statistics") — so it sits outside the owner-only block.
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.s_statistics)) },
+                    content = { Text(stringResource(R.string.s_statistics)) },
                     leadingContent = {
                         Icon(
                             Icons.Outlined.BarChart,
@@ -442,7 +439,7 @@ fun SettingsScreen(
                     modifier = Modifier.clickable(onClick = onOpenStatistics),
                 )
                 ListItem(
-                    headlineContent = {
+                    content = {
                         Text(stringResource(R.string.s_leave_family), color = MaterialTheme.colorScheme.error)
                     },
                     leadingContent = {
@@ -461,7 +458,7 @@ fun SettingsScreen(
                 // all (docs/protocol.md, "Several families").
                 if (state.canStartAnother) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.s_new_family)) },
+                        content = { Text(stringResource(R.string.s_new_family)) },
                         leadingContent = {
                             Icon(
                                 Icons.Outlined.Add,
@@ -474,7 +471,7 @@ fun SettingsScreen(
                 }
                 if (state.canJoinAnother) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.s_join_another_family)) },
+                        content = { Text(stringResource(R.string.s_join_another_family)) },
                         leadingContent = {
                             Icon(
                                 Icons.Outlined.GroupAdd,
@@ -501,7 +498,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
             )
             ListItem(
-                headlineContent = { Text(stringResource(R.string.s_link_previews)) },
+                content = { Text(stringResource(R.string.s_link_previews)) },
                 supportingContent = {
                     Text(
                         stringResource(R.string.s_link_previews_explanation),
@@ -518,7 +515,7 @@ fun SettingsScreen(
                 },
             )
             ListItem(
-                headlineContent = { Text(stringResource(R.string.s_map_previews)) },
+                content = { Text(stringResource(R.string.s_map_previews)) },
                 supportingContent = {
                     Text(
                         stringResource(R.string.s_map_previews_explanation),
@@ -543,7 +540,7 @@ fun SettingsScreen(
             state.assistantProcessor?.takeIf { it.isNotBlank() }?.let { processor ->
                 if (state.assistantConsentAt != null) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.s_agreed)) },
+                        content = { Text(stringResource(R.string.s_agreed)) },
                         supportingContent = {
                             Text(
                                 stringResource(
@@ -557,7 +554,7 @@ fun SettingsScreen(
                         },
                     )
                     ListItem(
-                        headlineContent = {
+                        content = {
                             Text(
                                 text = stringResource(R.string.s_stop_sending_my_messages),
                                 color = MaterialTheme.colorScheme.error,
@@ -569,7 +566,7 @@ fun SettingsScreen(
                     )
                 } else {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.s_review_and_agree)) },
+                        content = { Text(stringResource(R.string.s_review_and_agree)) },
                         supportingContent = {
                             Text(
                                 stringResource(
@@ -596,7 +593,7 @@ fun SettingsScreen(
                     AssistantLookups.SettingsRow.HIDDEN -> Unit
                     AssistantLookups.SettingsRow.ALLOW -> ListItem(
                         overlineContent = { Text(stringResource(R.string.s_looking_things_up)) },
-                        headlineContent = { Text(stringResource(R.string.s_review_and_allow_lookups)) },
+                        content = { Text(stringResource(R.string.s_review_and_allow_lookups)) },
                         supportingContent = {
                             Text(
                                 stringResource(
@@ -615,7 +612,7 @@ fun SettingsScreen(
                     AssistantLookups.SettingsRow.AGREED -> {
                         ListItem(
                             overlineContent = { Text(stringResource(R.string.s_looking_things_up)) },
-                            headlineContent = { Text(stringResource(R.string.s_agreed)) },
+                            content = { Text(stringResource(R.string.s_agreed)) },
                             supportingContent = {
                                 Text(
                                     stringResource(
@@ -629,7 +626,7 @@ fun SettingsScreen(
                             },
                         )
                         ListItem(
-                            headlineContent = {
+                            content = {
                                 Text(
                                     text = stringResource(R.string.s_stop_lookups),
                                     color = MaterialTheme.colorScheme.error,
@@ -652,14 +649,14 @@ fun SettingsScreen(
             // they describe FCM and Google Maps, which is what this build
             // actually uses.
             ListItem(
-                headlineContent = { Text(stringResource(R.string.s_privacy_policy)) },
+                content = { Text(stringResource(R.string.s_privacy_policy)) },
                 leadingContent = { Icon(Icons.Outlined.Shield, contentDescription = null) },
                 modifier = Modifier.clickable {
                     uriHandler.openUri("https://nettrash.me/play/familyconnect/privacy.html")
                 },
             )
             ListItem(
-                headlineContent = { Text(stringResource(R.string.s_support)) },
+                content = { Text(stringResource(R.string.s_support)) },
                 leadingContent = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null) },
                 modifier = Modifier.clickable {
                     uriHandler.openUri("https://nettrash.me/play/familyconnect/support.html")
@@ -673,7 +670,7 @@ fun SettingsScreen(
             // -- Session ----------------------------------------------------
             Spacer(Modifier.height(8.dp))
             ListItem(
-                headlineContent = { Text(stringResource(R.string.s_change_password)) },
+                content = { Text(stringResource(R.string.s_change_password)) },
                 supportingContent = {
                     Text(stringResource(R.string.s_your_other_devices_will_be_signed_out_this_one_stays_signe))
                 },
@@ -685,7 +682,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             ListItem(
-                headlineContent = {
+                content = {
                     Text(stringResource(R.string.s_log_out), color = MaterialTheme.colorScheme.error)
                 },
                 leadingContent = {
@@ -707,7 +704,7 @@ fun SettingsScreen(
             // self-service if somebody can find it (protocol.md,
             // "Deleting an account").
             ListItem(
-                headlineContent = {
+                content = {
                     Text(
                         stringResource(R.string.s_delete_account),
                         color = MaterialTheme.colorScheme.error,
@@ -964,14 +961,11 @@ private fun DeleteAccountDialog(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                OutlinedTextField(
+                PasswordField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.s_password)) },
-                    singleLine = true,
+                    label = stringResource(R.string.s_password),
                     enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
             }
         },

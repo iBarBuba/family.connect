@@ -9,7 +9,10 @@
 //  the chat's most recent photographs; and, not about the assistant's
 //  answers at all, whether members may ask for the text of each other's
 //  recordings; and whether the assistant may look things up; and the
-//  places whose weather the daily greeting mentions (GreetingPlacesSection).
+//  places whose weather the daily greeting mentions (GreetingPlacesSection);
+//  and the family's own assistant — the owner's instructions
+//  (AssistantInstructionsSection), whether the family's facts are used,
+//  and who may add them (#166).
 //
 //  Written once and dropped into both rosters — the phone's
 //  FamilyManageView and the Mac's MacFamilyView — because they are the
@@ -68,6 +71,48 @@ struct FamilyAssistantSettings: View {
             Text("Assistant language")
         } footer: {
             footer(languageExplanation)
+        }
+
+        // The family's own assistant (protocol.md, 2026-12-11). Next to the
+        // language because both are about how it ANSWERS. The instructions
+        // are ABSENT on a server that does not take them, like every other
+        // field the server could not keep.
+        if AppSettings.assistantInstructions {
+            AssistantInstructionsSection(
+                stored: family.aiInstructions,
+                isSaving: isSaving,
+                onSave: { text in
+                    save { try await coordinator.api.setAIInstructions(text, family: session.apiFamilyID) }
+                })
+        }
+
+        // The EIGHTH switch, with who may add and the way to the list.
+        // ABSENT on a server with no embeddings deployment: there a fact
+        // could be kept and never used, and the switch would promise what
+        // the server cannot do.
+        if AppSettings.assistantFacts {
+            Section {
+                Toggle("Use the family's facts", isOn: factsBinding)
+                    .disabled(isSaving)
+                Picker("Who can add facts", selection: factsEditorsBinding) {
+                    Text("Only me").tag("owner")
+                    Text("Every member").tag("members")
+                }
+                .pickerStyle(.menu)
+                .disabled(isSaving)
+                #if os(iOS)
+                NavigationLink {
+                    FamilyFactsView()
+                } label: {
+                    Label("Family Facts", systemImage: "lightbulb")
+                }
+                #endif
+                caption(factsExplanation)
+            } header: {
+                Text("Facts for the assistant")
+            } footer: {
+                footer(factsExplanation)
+            }
         }
 
         Section {
@@ -380,6 +425,13 @@ struct FamilyAssistantSettings: View {
         return text
     }
 
+    /// What leaves, where to, when — and that off keeps them. "Embeddings"
+    /// is not a word a family knows, so the deployment is named by what it
+    /// does: it finds the facts that match a question.
+    private var factsExplanation: String {
+        String(localized: "With this on, each fact is sent, when it is saved, to the service your server uses to find the facts that match a question, and the few facts closest to each question then go to the assistant with it. With it off, the facts are kept and none of them is sent. It is off unless you turn it on. Whoever added a fact can always remove it, and you can remove any.")
+    }
+
     /// The Mac's spelling of an explanation — a caption inside the section.
     @ViewBuilder
     private func caption(_ text: String) -> some View {
@@ -477,6 +529,24 @@ struct FamilyAssistantSettings: View {
             })
     }
 
+    private var factsBinding: Binding<Bool> {
+        Binding(
+            get: { family.aiFacts },
+            set: { enabled in
+                guard enabled != family.aiFacts else { return }
+                save { try await coordinator.api.setAIFacts(enabled, family: session.apiFamilyID) }
+            })
+    }
+
+    private var factsEditorsBinding: Binding<String> {
+        Binding(
+            get: { family.aiFactsEditors },
+            set: { editors in
+                guard editors != family.aiFactsEditors else { return }
+                save { try await coordinator.api.setAIFactsEditors(editors, family: session.apiFamilyID) }
+            })
+    }
+
     private func save(_ work: @escaping () async throws -> FamilyDTO) {
         isSaving = true
         errorText = nil
@@ -517,6 +587,9 @@ struct FamilyAssistantSettings: View {
                     // And the seventh, which nothing else moves either.
                     aiLookups: updated.aiLookups,
                     greetingPlaces: updated.greetingPlaces,
+                    aiInstructions: updated.aiInstructions,
+                    aiFacts: updated.aiFacts,
+                    aiFactsEditors: updated.aiFactsEditors,
                     maxMembers: updated.maxMembers,
                     // The plan and its deadline, from the answer too: a
                     // rebuild that dropped `deleteAt` would take the banner

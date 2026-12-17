@@ -17,7 +17,7 @@ use crate::views::avatar::Avatar;
 use crate::views::body::Body;
 use crate::views::poll::PollView;
 use crate::views::quiet::LiveRegion;
-use crate::views::reactions::{chips, details, EmojiPicker, QUICK_REACTIONS};
+use crate::views::reactions::{chips, details, EmojiPicker};
 use crate::views::round_tile::RoundVideoTile;
 use crate::views::stickers::StickerTile;
 
@@ -188,6 +188,12 @@ pub struct BubbleProps {
     /// the assistant").
     #[prop_or_default]
     pub on_report_assistant: Callback<i64>,
+    /// "Add to Family Facts", heard with the message's words — set only for
+    /// a member who may add a fact (fc_text::facts::may_add), and offered
+    /// only on words (fc_text::facts::offers_from_message). None here, as
+    /// in a thread, offers nothing.
+    #[prop_or_default]
+    pub on_add_fact: Option<Callback<String>>,
     /// Asked to show the quoted message.
     pub on_jump: Callback<i64>,
     /// "Show text" under a recording — None where nothing is offered.
@@ -554,10 +560,14 @@ pub fn bubble(props: &BubbleProps) -> Html {
             }
         })
     };
+    // When it was sent: what a download is named after (#187) — or now, for
+    // one with no stamp yet.
+    let sent_at = crate::saving::sent_at(&message.created_at);
     // A RECORDING'S MENU (the approved design for #79): a voice message or a
     // video message has no words — no Copy, no Edit — and offers what a
-    // recording has instead: its text, its speed (voice), Save, and Open
-    // Full Screen (video). Every other message's menu is as it was.
+    // recording has instead: its text, its speed (voice), Download, and Open
+    // Full Screen (video). Every other message's menu ends with what its
+    // attachments offer (#187).
     let recording = message
         .voice_note()
         .map(|attachment| (attachment.clone(), false))
@@ -615,17 +625,17 @@ pub fn bubble(props: &BubbleProps) -> Html {
                 Callback::from(move |_: MouseEvent| {
                     menu_open.set(false);
                     let Some(loader) = loader.clone() else { return };
-                    let on_action = on_action.clone();
-                    let file = crate::views::attachments::file_name(&attachment);
-                    loader.load(
+                    // A recording is its message's one attachment.
+                    let name = crate::saving::save_name(
+                        &attachment,
+                        std::slice::from_ref(&attachment),
+                        sent_at,
+                    );
+                    crate::saving::download_original(
+                        &loader,
                         attachment.id,
-                        crate::media::Variant::Original,
-                        Callback::from(move |url: Option<String>| match url {
-                            Some(url) => crate::media::download(&url, &file),
-                            None => on_action.emit(Action::Fail(
-                                t("The file could not be downloaded.").to_string(),
-                            )),
-                        }),
+                        name,
+                        on_action.reform(Action::Fail),
                     );
                 })
             };
@@ -633,7 +643,7 @@ pub fn bubble(props: &BubbleProps) -> Html {
             html! {
                 // The viewer, with scrubbing (S5.4).
                 <button role="menuitem"
-                    onclick={act(Action::OpenViewer { items: vec![attachment.clone()], index: 0 })}>
+                    onclick={act(Action::OpenViewer { items: vec![attachment.clone()], index: 0, sent_at })}>
                     { t("Open Full Screen") }
                 </button>
             }
@@ -648,7 +658,7 @@ pub fn bubble(props: &BubbleProps) -> Html {
                             <span class="menu-value" aria-hidden="true">{ speed_now.clone() }</span>
                         </button>
                     }
-                    <button role="menuitem" onclick={save}>{ t("Save…") }</button>
+                    <button role="menuitem" onclick={save}>{ t("Download") }</button>
                     { full_screen.unwrap_or_default() }
                 </>
             }
@@ -696,6 +706,101 @@ pub fn bubble(props: &BubbleProps) -> Html {
                 }
             })
         };
+        let add_fact = props
+            .on_add_fact
+            .clone()
+            .filter(|_| {
+                fc_text::facts::offers_from_message(
+                    &message.body,
+                    recording.is_some(),
+                    message.call.is_some(),
+                    true,
+                )
+            })
+            .map(|on_add_fact| {
+                let body = message.body.clone();
+                let menu_open = menu_open.clone();
+                Callback::from(move |_: MouseEvent| {
+                    menu_open.set(false);
+                    on_add_fact.emit(body.clone());
+                })
+            });
+        // The reader's habits join the six (#135, #152): read here, as the
+        // menu opens, so the row follows the last reaction counted.
+        let extras = crate::session::reaction_extras(me);
+        // What the attachments offer (#187), a recording's Download aside:
+        // Download for each attachment with a file — a list of them, under
+        // the word, for several — and Share… for the first, where the
+        // browser can share files and this tab already holds its bytes
+        // (share() must run inside the click). A location gets neither.
+        let attachment_items = recording.is_none().then(|| {
+            let attachments = message.attachments();
+            let facts: Vec<_> = attachments.iter().map(crate::saving::facts).collect();
+            let offers = fc_text::saving::offers(&facts, true);
+            let download = |attachment_id: i64| {
+                let menu_open = menu_open.clone();
+                let loader = loader.clone();
+                let on_action = props.on_action.clone();
+                let siblings = attachments.to_vec();
+                Callback::from(move |_: MouseEvent| {
+                    menu_open.set(false);
+                    let (Some(loader), Some(attachment)) = (
+                        loader.clone(),
+                        siblings.iter().find(|a| a.id == attachment_id),
+                    ) else {
+                        return;
+                    };
+                    let name = crate::saving::save_name(attachment, &siblings, sent_at);
+                    crate::saving::download_original(
+                        &loader,
+                        attachment_id,
+                        name,
+                        on_action.reform(Action::Fail),
+                    );
+                })
+            };
+            let share = offers
+                .share
+                .and_then(|id| attachments.iter().find(|a| a.id == id))
+                .filter(|target| {
+                    crate::saving::can_share_files(target.mime.as_deref().unwrap_or_default())
+                })
+                .and_then(|target| {
+                    let loader = loader.clone()?;
+                    let blob = crate::saving::held_original(&loader, target.id)?;
+                    let name = crate::saving::save_name(target, attachments, sent_at);
+                    let mime = target.mime.clone().unwrap_or_default();
+                    let menu_open = menu_open.clone();
+                    let on_action = props.on_action.clone();
+                    Some(Callback::from(move |_: MouseEvent| {
+                        menu_open.set(false);
+                        crate::saving::share(&blob, &name, &mime, on_action.reform(Action::Fail));
+                    }))
+                });
+            html! {
+                <>
+                    if let Some(share) = share {
+                        <button role="menuitem" onclick={share}>{ t("Share…") }</button>
+                    }
+                    { match offers.download.as_slice() {
+                        [] => Html::default(),
+                        [only] => html! {
+                            <button role="menuitem" onclick={download(only.id)}>{ t("Download") }</button>
+                        },
+                        several => html! {
+                            <>
+                                <div class="menu-section">{ t("Download") }</div>
+                                { for several.iter().map(|choice| html! {
+                                    <button role="menuitem" onclick={download(choice.id)}>
+                                        { choice.label.clone() }
+                                    </button>
+                                }) }
+                            </>
+                        },
+                    } }
+                </>
+            }
+        });
         let blocked_sender = props.blocked.contains(&message.sender_id);
         let failed = props.failed.is_some();
         let client_msg_id = message.client_msg_id.clone().unwrap_or_default();
@@ -703,12 +808,24 @@ pub fn bubble(props: &BubbleProps) -> Html {
             <div class="menu" role="menu" onmouseleave={close_menu}>
                 if acked {
                     <div class="menu-reactions">
-                        { for QUICK_REACTIONS.iter().map(|emoji| html! {
-                            <button role="menuitem"
-                                class={classes!("menu-emoji", (my_reaction.as_deref() == Some(*emoji)).then_some("is-mine"))}
-                                onclick={act(toggle(emoji.to_string()))}>
-                                { *emoji }
-                            </button>
+                        { for fc_text::emoji::capsule_emojis(my_reaction.as_deref(), &extras).into_iter().map(|emoji| {
+                            let mine = my_reaction.as_deref() == Some(emoji);
+                            let choose = act(toggle(emoji.to_string()));
+                            let chosen = emoji.to_string();
+                            // Setting it is a use (#152); taking mine off is not.
+                            let onclick = Callback::from(move |event: MouseEvent| {
+                                if !mine {
+                                    crate::session::count_reaction(me, &chosen);
+                                }
+                                choose.emit(event);
+                            });
+                            html! {
+                                <button role="menuitem"
+                                    class={classes!("menu-emoji", mine.then_some("is-mine"))}
+                                    {onclick}>
+                                    { emoji }
+                                </button>
+                            }
                         }) }
                         <button role="menuitem" class="link" onclick={more}>{ t("More reactions…") }</button>
                     </div>
@@ -730,6 +847,12 @@ pub fn bubble(props: &BubbleProps) -> Html {
                 }
                 if !message.body.is_empty() {
                     <button role="menuitem" onclick={copy}>{ t("Copy") }</button>
+                }
+                if let Some(add_fact) = add_fact {
+                    <button role="menuitem" onclick={add_fact}>{ t("Add to Family Facts") }</button>
+                }
+                if acked {
+                    { attachment_items.unwrap_or_default() }
                 }
                 if failed {
                     <button role="menuitem" onclick={act(Action::Retry(client_msg_id.clone()))}>{ t("Try Again") }</button>
@@ -779,6 +902,7 @@ pub fn bubble(props: &BubbleProps) -> Html {
                         message_id: id,
                     }
                 } else {
+                    crate::session::count_reaction(me, &emoji);
                     Action::React {
                         chat_id,
                         message_id: id,
@@ -945,14 +1069,14 @@ pub fn bubble(props: &BubbleProps) -> Html {
                     my_user_id={me}
                     {mine}
                     sending={!acked && props.failed.is_none()}
-                    on_open={props.on_action.reform(|attachment| Action::OpenViewer { items: vec![attachment], index: 0 })}
+                    on_open={props.on_action.reform(move |attachment| Action::OpenViewer { items: vec![attachment], index: 0, sent_at })}
                     transcribing={transcribing.clone()}
                 />
             } else if !message.attachments().is_empty() {
                 <AttachmentStack
                     attachments={message.attachments().to_vec()}
                     mine={mine && !media_only}
-                    on_open={props.on_action.reform(|(items, index)| Action::OpenViewer { items, index })}
+                    on_open={props.on_action.reform(move |(items, index)| Action::OpenViewer { items, index, sent_at })}
                     on_notice={props.on_action.reform(Action::Fail)}
                     {transcribing}
                     my_user_id={me}
@@ -1018,6 +1142,7 @@ mod tests {
     }
 
     use crate::model::Reaction;
+    use fc_text::emoji::QUICK_REACTIONS;
     use std::cell::RefCell;
     use std::rc::Rc;
     use wasm_bindgen::JsCast;
@@ -1072,6 +1197,7 @@ mod tests {
             on_edit: Callback::noop(),
             on_report: Callback::noop(),
             on_report_assistant: Callback::noop(),
+            on_add_fact: None,
             on_jump: Callback::noop(),
             transcription: None,
             transcripts: Default::default(),
@@ -1393,6 +1519,76 @@ mod tests {
         gloo_timers::future::TimeoutFuture::new(20).await;
     }
 
+    /// The quick row adds the reader's habits to the six (#135, #152): the
+    /// emoji used last, then the most used, then my reaction when it is
+    /// none of those. Setting one from the row counts; taking mine off and
+    /// one of the six do not.
+    #[wasm_bindgen_test]
+    async fn the_quick_row_adds_my_habits_and_counts_what_i_set() {
+        let storage = web_sys::window().unwrap().local_storage().unwrap().unwrap();
+        let key = format!("fc.reaction.usage.{ME}");
+        storage
+            .set_item(&key, r#"[["🔥",1],["🎉",5],["🚀",2]]"#)
+            .unwrap();
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let mut reacted = message(101, ANNA, "Dinner?");
+        reacted.reactions = Some(vec![Reaction {
+            user_id: ME,
+            emoji: "👀".into(),
+        }]);
+        let (root, handle) = render(props(reacted, actions.clone())).await;
+
+        click(&root, ".more");
+        settle().await;
+        let mut wanted: Vec<String> = QUICK_REACTIONS.iter().map(|e| e.to_string()).collect();
+        wanted.extend(["🔥", "🎉", "🚀", "👀"].map(String::from));
+        assert_eq!(labels(&root, ".menu-emoji"), wanted);
+        assert_eq!(labels(&root, ".menu-emoji.is-mine"), vec!["👀"]);
+
+        // Taking mine off is not a use, and neither is one of the six.
+        click(&root, ".menu-emoji.is-mine");
+        settle().await;
+        click(&root, ".more");
+        settle().await;
+        click_text(&root, ".menu-emoji", QUICK_REACTIONS[0]);
+        settle().await;
+        assert_eq!(
+            storage.get_item(&key).unwrap().as_deref(),
+            Some(r#"[["🔥",1],["🎉",5],["🚀",2]]"#),
+            "nothing was counted, so nothing was written"
+        );
+
+        // Setting one is: it moves to the front with one more.
+        click(&root, ".more");
+        settle().await;
+        click_text(&root, ".menu-emoji", "🚀");
+        settle().await;
+        assert_eq!(
+            storage.get_item(&key).unwrap().as_deref(),
+            Some(r#"[["🚀",3],["🔥",1],["🎉",5]]"#)
+        );
+        assert_eq!(
+            crate::session::reaction_extras(ME),
+            vec!["🚀", "🎉", "🔥"],
+            "the last used, then the most used"
+        );
+        assert_eq!(
+            actions.borrow().last(),
+            Some(&Action::React {
+                chat_id: 42,
+                message_id: 101,
+                emoji: "🚀".into()
+            })
+        );
+
+        // Sign-out takes the record with the recents.
+        crate::session::clear();
+        assert_eq!(storage.get_item(&key).unwrap(), None);
+        assert!(crate::session::reaction_extras(ME).is_empty());
+        handle.destroy();
+        root.remove();
+    }
+
     /// The menu and the picker TOGGLE — choosing the emoji that is already
     /// mine takes it off, the Mac's `toggleReaction` — while a chip never
     /// removes: mine shows who reacted, somebody else's joins.
@@ -1457,6 +1653,79 @@ mod tests {
         );
         handle.destroy();
         root.remove();
+    }
+
+    /// "Add to Family Facts" (#171): a message's words, for a member who
+    /// may add a fact — heard with the words, the menu closed behind it —
+    /// and on nothing else: not without the callback (a member who may not
+    /// add, or a thread), not on a voice note, a call's record or a body of
+    /// nothing but space.
+    #[wasm_bindgen_test]
+    async fn add_to_family_facts_is_offered_on_words_for_somebody_who_may_add() {
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let heard = Rc::new(RefCell::new(Vec::<String>::new()));
+        let adding = |message: Message| {
+            let mut offered = props(message, actions.clone());
+            let heard = heard.clone();
+            offered.on_add_fact = Some(Callback::from(move |body: String| {
+                heard.borrow_mut().push(body)
+            }));
+            offered
+        };
+        const ITEM: &str = "Add to Family Facts";
+
+        let (root, handle) =
+            render(adding(message(101, ANNA, "Mia is allergic to peanuts."))).await;
+        click(&root, ".more");
+        settle().await;
+        assert!(
+            labels(&root, ".menu [role=menuitem]").contains(&ITEM.to_string()),
+            "{:?}",
+            labels(&root, ".menu [role=menuitem]")
+        );
+        click_text(&root, ".menu [role=menuitem]", ITEM);
+        settle().await;
+        assert_eq!(
+            *heard.borrow(),
+            vec!["Mia is allergic to peanuts.".to_string()]
+        );
+        assert!(
+            root.query_selector(".menu").unwrap().is_none(),
+            "the menu closed"
+        );
+        handle.destroy();
+        root.remove();
+
+        let mut voice = message(102, ANNA, "");
+        voice.attachments = Some(vec![recording(34, "audio/mp4")]);
+        let mut call = message(103, ANNA, "Voice call");
+        call.call = Some(Call {
+            outcome: "completed".into(),
+            duration_secs: Some(60),
+            video: false,
+        });
+        for (why, not_offered) in [
+            (
+                "nobody to hear it",
+                props(message(104, ANNA, "words"), actions.clone()),
+            ),
+            ("a voice note", adding(voice)),
+            ("a call's record", adding(call)),
+            ("only space", adding(message(105, ANNA, " \n "))),
+        ] {
+            let (root, handle) = render(not_offered).await;
+            if root.query_selector(".more").unwrap().is_some() {
+                click(&root, ".more");
+                settle().await;
+            }
+            assert!(
+                !labels(&root, ".menu [role=menuitem]").contains(&ITEM.to_string()),
+                "{why}"
+            );
+            handle.destroy();
+            root.remove();
+        }
+        assert_eq!(heard.borrow().len(), 1);
     }
 
     /// A hidden row's menu offers Report and Unblock and NOTHING else —
@@ -2239,7 +2508,7 @@ mod tests {
         settle().await;
         assert!(actions.borrow().iter().any(|action| matches!(
             action,
-            Action::OpenViewer { items, index: 0 } if items.len() == 1 && items[0].id == 94
+            Action::OpenViewer { items, index: 0, .. } if items.len() == 1 && items[0].id == 94
         )));
         assert!(
             root.query_selector(".menu").unwrap().is_none(),
@@ -2440,6 +2709,7 @@ mod tests {
                 on_edit: self.on_edit.clone(),
                 on_report: self.on_report.clone(),
                 on_report_assistant: self.on_report_assistant.clone(),
+                on_add_fact: self.on_add_fact.clone(),
                 on_jump: self.on_jump.clone(),
                 transcription: self.transcription.clone(),
                 transcripts: self.transcripts.clone(),
@@ -2449,12 +2719,13 @@ mod tests {
     }
 
     /// A RECORDING'S MENU (the approved design for #79): a voice message
-    /// offers the reactions, Reply, Show text, Playback speed, Save… and
+    /// offers the reactions, Reply, Show text, Playback speed, Download and
     /// Report… — and NO Copy or Edit, there being no words; its speed goes
     /// 1× → 1.5× → 2× in place, the menu staying open on the new value, and
-    /// is the device's own. A video message offers Save… and Open Full
+    /// is the device's own. A video message offers Download and Open Full
     /// Screen and no speed. A message with words keeps the menu it had, and
-    /// a voice note WITH a caption is such a message.
+    /// a voice note WITH a caption is such a message — whose sound is
+    /// downloaded like any attachment (#187).
     #[wasm_bindgen_test]
     async fn a_recordings_menu_offers_what_a_recording_has_and_nothing_a_text_has() {
         let speed_was = crate::session::voice_speed();
@@ -2474,7 +2745,7 @@ mod tests {
         click(&root, ".more");
         settle().await;
         let rows = labels(&root, ".menu [role=menuitem]");
-        for wanted in ["Reply", "Show text", "Save…", "Report…"] {
+        for wanted in ["Reply", "Show text", "Download", "Report…"] {
             assert!(rows.contains(&wanted.to_string()), "{wanted}: {rows:?}");
         }
         assert!(
@@ -2532,14 +2803,14 @@ mod tests {
         handle.destroy();
         root.remove();
 
-        // A video message: Save… and Open Full Screen, no speed.
+        // A video message: Download and Open Full Screen, no speed.
         let mut circle = message(1602, ANNA, "");
         circle.attachments = Some(vec![round_video(97, true)]);
         let (root, handle) = render(props(circle, actions.clone())).await;
         click(&root, ".more");
         settle().await;
         let rows = labels(&root, ".menu [role=menuitem]");
-        for wanted in ["Reply", "Save…", "Open Full Screen", "Report…"] {
+        for wanted in ["Reply", "Download", "Open Full Screen", "Report…"] {
             assert!(rows.contains(&wanted.to_string()), "{wanted}: {rows:?}");
         }
         assert!(root
@@ -2552,18 +2823,19 @@ mod tests {
         handle.destroy();
         root.remove();
 
-        // Words: the menu it always had — Copy, no recording items.
+        // Words: the menu it always had — Copy, no recording items; a sound
+        // beside them is downloaded as any attachment is (#187).
         for (id, attachments) in [(1603, None), (1604, Some(vec![recording(98, "audio/mp4")]))] {
             let mut words = message(id, ANNA, "Dinner?");
+            let sound = attachments.is_some();
             words.attachments = attachments;
             let (root, handle) = render(props(words, actions.clone())).await;
             click(&root, ".more");
             settle().await;
             let rows = labels(&root, ".menu [role=menuitem]");
             assert!(rows.contains(&"Copy".to_string()), "{rows:?}");
-            for never in ["Save…", "Show text"] {
-                assert!(!rows.contains(&never.to_string()), "{never}: {rows:?}");
-            }
+            assert_eq!(rows.contains(&"Download".to_string()), sound, "{rows:?}");
+            assert!(!rows.contains(&"Show text".to_string()), "{rows:?}");
             assert!(root
                 .query_selector(".menu .menu-value-row")
                 .unwrap()
@@ -2572,5 +2844,68 @@ mod tests {
             root.remove();
         }
         crate::session::set_voice_speed(speed_was);
+    }
+
+    /// What a message's attachments offer (#187): Download for every
+    /// attachment with a file — under the word as a heading, each by its
+    /// name or its numbered kind, when there are several — and nothing for a
+    /// location, which has no file.
+    #[wasm_bindgen_test]
+    async fn every_attachment_with_a_file_is_downloaded_from_the_menu() {
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let photo = |id: i64| crate::model::Attachment {
+            id,
+            kind: "photo".into(),
+            mime: Some("image/jpeg".into()),
+            ..Default::default()
+        };
+        let file = crate::model::Attachment {
+            id: 1703,
+            kind: "file".into(),
+            mime: Some("application/pdf".into()),
+            name: Some("Plan.pdf".into()),
+            ..Default::default()
+        };
+        let place = crate::model::Attachment {
+            id: 1704,
+            kind: "location".into(),
+            latitude: Some(51.5),
+            longitude: Some(-0.1),
+            ..Default::default()
+        };
+        let menu = |attachments: Vec<crate::model::Attachment>, id: i64| {
+            let actions = actions.clone();
+            async move {
+                let mut sent = message(id, ANNA, "");
+                sent.attachments = Some(attachments);
+                let (root, handle) = render(props(sent, actions)).await;
+                click(&root, ".more");
+                settle().await;
+                let rows = labels(&root, ".menu [role=menuitem]");
+                let headings = labels(&root, ".menu .menu-section");
+                handle.destroy();
+                root.remove();
+                (rows, headings)
+            }
+        };
+
+        let (rows, headings) = menu(vec![photo(1711)], 1701).await;
+        assert!(rows.contains(&"Download".to_string()), "{rows:?}");
+        assert!(!headings.contains(&"Download".to_string()), "{headings:?}");
+
+        let (rows, headings) = menu(
+            vec![photo(1712), photo(1713), file.clone(), place.clone()],
+            1702,
+        )
+        .await;
+        assert!(headings.contains(&"Download".to_string()), "{headings:?}");
+        for wanted in ["Photo 1", "Photo 2", "Plan.pdf"] {
+            assert!(rows.contains(&wanted.to_string()), "{wanted}: {rows:?}");
+        }
+        assert!(!rows.contains(&"Download".to_string()), "{rows:?}");
+
+        let (rows, headings) = menu(vec![place], 1705).await;
+        assert!(!rows.contains(&"Download".to_string()), "{rows:?}");
+        assert!(!headings.contains(&"Download".to_string()), "{headings:?}");
     }
 }

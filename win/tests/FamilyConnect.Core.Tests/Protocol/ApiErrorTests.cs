@@ -89,7 +89,7 @@ public class ApiErrorTests
     [Fact]
     public void TheCanonicalCodesAreAllHereAndAllDistinct()
     {
-        Assert.Equal(85, ErrorCodes.All.Length);
+        Assert.Equal(90, ErrorCodes.All.Length);
         // Several families' six (docs/protocol.md, "Several families", 2026-10-22), every one a refusal.
         foreach (var (code, wire, status) in new[]
                  {
@@ -138,6 +138,20 @@ public class ApiErrorTests
         {
             Assert.Contains(code, ErrorCodes.All);
             Assert.False(new ApiError(code, "x", 400).Transient);
+        }
+        // The family's facts' five (docs/protocol.md, "The family's own assistant", 2026-12-11), every one a refusal.
+        foreach (var (code, wire, status) in new[]
+                 {
+                     (ErrorCodes.FactsUnavailable, "facts_unavailable", 403),
+                     (ErrorCodes.FactsFull, "facts_full", 409),
+                     (ErrorCodes.FactsAllowanceUsed, "facts_allowance_used", 403),
+                     (ErrorCodes.FactNotFound, "fact_not_found", 404),
+                     (ErrorCodes.NotFactAuthor, "not_fact_author", 403),
+                 })
+        {
+            Assert.Equal(wire, code);
+            Assert.Contains(code, ErrorCodes.All);
+            Assert.False(new ApiError(code, "x", status).Transient);
         }
         // This client's own name for "it never got there" is NOT one of the protocol's.
         Assert.DoesNotContain(ErrorCodes.Transport, ErrorCodes.All);

@@ -3,9 +3,10 @@
  * Family Connect (Android)
  *
  * Emoji as you type (#101) carried to Compose's fields: a TextFieldValue
- * field (thread reply, board note), the state-based composer's
- * InputTransformation (chained before the length limit), and a String-backed
- * field through proseValue (event title, list line, poll, report note).
+ * field (a board note), the state-based fields' InputTransformation (the
+ * composer chains it before the length limit; the thread reply), and a
+ * String-backed field through proseValue (event title, list line, poll,
+ * report note).
  * The rule itself is EmojiTypingTest's; this pins only that each kind of
  * field hands it the right change and puts the caret where it says.
  *
@@ -21,6 +22,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.then
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,7 +127,9 @@ class EmojiTypingFieldTest {
         var model by mutableStateOf("")
         compose.setContent {
             val (value, onValue) = proseValue(model) { model = it.take(LIMIT) }
-            BasicTextField(value = value, onValueChange = onValue, modifier = Modifier.testTag("field"))
+            // Material's value-based field, as the String-backed prose
+            // fields are (foundation's value-based one is deprecated).
+            TextField(value = value, onValueChange = onValue, modifier = Modifier.testTag("field"))
         }
         val field = compose.onNodeWithTag("field")
         field.performClick()

@@ -476,6 +476,37 @@ public sealed class ApiClient(HttpClient http, Uri baseUrl, ITokenStore tokens)
     public Task<ApiResult<Nothing>> RemoveFromPack(long itemId, CancellationToken ct = default) =>
         Send<Nothing>(HttpMethod.Delete, Families() + $"/pack/{itemId}", ct: ct);
 
+    // ---- the family's own assistant ----------------------------------------
+
+    /// <summary>
+    /// Every fact the family saved for the assistant, oldest first (docs/protocol.md, "The family's own assistant"). Open
+    /// to EVERY member whatever the owner's switches: a family must always be able to see, and so remove, what it saved.
+    /// Not paged. Facts take no frame, so a screen reads this each time it opens.
+    /// </summary>
+    public Task<ApiResult<AssistantFactsResponse>> AssistantFacts(CancellationToken ct = default) =>
+        Send<AssistantFactsResponse>(HttpMethod.Get, Families() + "/assistant/facts", ct: ct);
+
+    /// <summary>
+    /// Save a fact: the owner, or any member while <c>ai_facts_editors</c> is <c>"members"</c>, with the adder's own
+    /// assistant consent. <c>201</c> answers the fact as the server kept it — trimmed by its rules.
+    /// </summary>
+    public Task<ApiResult<AssistantFactResponse>> AddAssistantFact(string text, CancellationToken ct = default) =>
+        Send<AssistantFactResponse>(HttpMethod.Post, Families() + "/assistant/facts", new { text }, ct: ct);
+
+    /// <summary>
+    /// Remove one: whoever added it, or the owner. Deleted, not tombstoned — <c>fact_not_found</c> is somebody else having
+    /// removed it first.
+    /// </summary>
+    public Task<ApiResult<Nothing>> RemoveAssistantFact(long factId, CancellationToken ct = default) =>
+        Send<Nothing>(
+            HttpMethod.Delete,
+            Families() + "/assistant/facts/" + factId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ct: ct);
+
+    /// <summary>Every fact of the family at once — the owner's alone.</summary>
+    public Task<ApiResult<Nothing>> RemoveAllAssistantFacts(CancellationToken ct = default) =>
+        Send<Nothing>(HttpMethod.Delete, Families() + "/assistant/facts", ct: ct);
+
     // ---- this account ----------------------------------------------------
 
     /// <summary>
@@ -616,6 +647,7 @@ public sealed class ApiClient(HttpClient http, Uri baseUrl, ITokenStore tokens)
                      ("ai_faces", patch.AiFaces),
                      ("ai_transcripts", patch.AiTranscripts),
                      ("ai_lookups", patch.AiLookups),
+                     ("ai_facts", patch.AiFacts),
                  })
         {
             if (value is { } flag)
@@ -627,6 +659,15 @@ public sealed class ApiClient(HttpClient http, Uri baseUrl, ITokenStore tokens)
         if (patch.GreetingPlaces is { } places)
         {
             body["greeting_places"] = places.ToArray();
+        }
+        // Text or nothing, like the places: `""` is how the instructions are cleared.
+        if (patch.AiInstructions is { } instructions)
+        {
+            body["ai_instructions"] = instructions;
+        }
+        if (patch.AiFactsEditors is { } editors)
+        {
+            body["ai_facts_editors"] = editors;
         }
         return Send<FamilyOnlyResponse>(HttpMethod.Patch, Families(), body, ct: ct);
     }

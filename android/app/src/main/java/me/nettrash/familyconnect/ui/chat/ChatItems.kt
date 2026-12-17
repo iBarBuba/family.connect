@@ -605,11 +605,12 @@ object RecordingMenu {
     fun offersSpeed(kind: Kind?): Boolean = kind == Kind.VOICE
 
     /**
-     * Share is not on a recording's menu (the approved design, and iOS's): Save
-     * puts the recording itself where the person wants it. Every other
-     * message keeps Share.
+     * Share is not on a voice message's menu (the approved design, and
+     * iOS's): Save to… puts the recording itself where the person wants it.
+     * A video message has it (#138) — its full-screen viewer always did —
+     * and so does every other message.
      */
-    fun offersShare(kind: Kind?): Boolean = kind == null
+    fun offersShare(kind: Kind?): Boolean = kind != Kind.VOICE
 }
 
 /**

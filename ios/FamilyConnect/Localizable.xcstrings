@@ -33437,7 +33437,7 @@
       }
     },
     "Save to Files" : {
-      "comment" : "iPhone and iPad: long-press menu item on a voice message or video message that saves the recording with the Files app. Use the name of the Files app in your language, as the system's own Save to Files does; the Mac says Save… instead (#79).",
+      "comment" : "iPhone and iPad: an item in a message's long-press menu and in the photo viewer's Save menu that saves the attachment with the Files app (#138; recordings since #79). Use the name of the Files app in your language, as the system's own Save to Files does; the Mac says Save… instead.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -51373,6 +51373,2815 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "消息未发送。请打开聊天并轻点该消息重试。"
+          }
+        }
+      }
+    },
+    "Added by you" : {
+      "comment" : "Under a fact on the Family Facts screen, when the reader added it themselves.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von dir hinzugefügt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadido por ti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouté par toi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたが追加"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено тобой"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додато од тебе"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodato od tebe"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由你添加"
+          }
+        }
+      }
+    },
+    "Added by %@" : {
+      "comment" : "Under a fact on the Family Facts screen; %@ is the member who added it.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinzugefügt von %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadido por %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouté par %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が追加"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено: %@"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додато: %@"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodato: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 %@ 添加"
+          }
+        }
+      }
+    },
+    "Added by a former member" : {
+      "comment" : "Under a fact whose author has since left the family and is no longer in the roster.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von einem früheren Mitglied hinzugefügt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadido por un antiguo miembro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouté par un ancien membre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のメンバーが追加"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено бывшим участником"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додато од бившег члана"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodato od bivšeg člana"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由以前的成员添加"
+          }
+        }
+      }
+    },
+    "The family has as many facts as this server keeps. Remove one to make room." : {
+      "comment" : "Error when adding a fact: the family is at this server's limit of facts (facts_full).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Familie hat so viele Fakten, wie dieser Server speichert. Entferne einen, um Platz zu schaffen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La familia ya tiene tantos datos como guarda este servidor. Quita uno para hacer sitio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La famille a déjà autant d’infos que ce serveur en garde. Retires-en une pour faire de la place."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバーが保存できる上限まで情報があります。追加するには、どれかを削除してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У семьи уже столько фактов, сколько хранит этот сервер. Убери один, чтобы освободить место."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Породица већ има онолико чињеница колико овај сервер чува. Уклони једну да направиш места."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porodica već ima onoliko činjenica koliko ovaj server čuva. Ukloni jednu da napraviš mesta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭的信息已达到此服务器可保存的上限。请移除一条以腾出空间。"
+          }
+        }
+      }
+    },
+    "This family has used its allowance of facts. Remove one to make room." : {
+      "comment" : "Error when adding a fact: a paid family is at its allowance of facts (facts_allowance_used).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Familie hat ihr Kontingent an Fakten aufgebraucht. Entferne einen, um Platz zu schaffen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta familia ha agotado su límite de datos. Quita uno para hacer sitio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette famille a épuisé son forfait d’infos. Retires-en une pour faire de la place."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファミリーは情報の上限に達しました。追加するには、どれかを削除してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта семья исчерпала лимит фактов. Убери один, чтобы освободить место."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ова породица је искористила квоту чињеница. Уклони једну да направиш места."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ova porodica je iskoristila kvotu činjenica. Ukloni jednu da napraviš mesta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此家庭的信息额度已用完。请移除一条以腾出空间。"
+          }
+        }
+      }
+    },
+    "This server can't keep new facts for the assistant right now." : {
+      "comment" : "Error when adding a fact: the server cannot keep facts (facts_unavailable).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server kann gerade keine neuen Fakten für den Assistenten speichern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor no puede guardar nuevos datos para el asistente ahora mismo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur ne peut pas garder de nouvelles infos pour l’assistant pour le moment."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバーは現在、アシスタント用の新しい情報を保存できません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот сервер сейчас не может сохранять новые факты для ассистента."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Овај сервер тренутно не може да чува нове чињенице за асистента."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj server trenutno ne može da čuva nove činjenice za asistenta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器目前无法为助手保存新的信息。"
+          }
+        }
+      }
+    },
+    "Only whoever added a fact, or the family owner, can remove it." : {
+      "comment" : "Error when removing a fact the reader did not add, in a family they do not own (not_fact_author).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur wer einen Fakt hinzugefügt hat oder die Familie verwaltet, kann ihn entfernen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo quien añadió un dato, o quien administra la familia, puede quitarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seule la personne qui a ajouté une info, ou le propriétaire de la famille, peut la retirer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情報を削除できるのは、追加した人かファミリーのオーナーだけです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать факт может только тот, кто его добавил, или владелец семьи."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чињеницу може да уклони само онај ко ју је додао или власник породице."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Činjenicu može da ukloni samo onaj ko ju je dodao ili vlasnik porodice."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有添加该信息的人或家庭所有者才能移除它。"
+          }
+        }
+      }
+    },
+    "Only the family owner can remove every fact." : {
+      "comment" : "Error when Remove All Facts is refused because the reader is not the family's owner.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur wer die Familie verwaltet, kann alle Fakten entfernen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo quien administra la familia puede quitar todos los datos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seul le propriétaire de la famille peut retirer toutes les infos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての情報を削除できるのはファミリーのオーナーだけです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать все факты может только владелец семьи."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Све чињенице може да уклони само власник породице."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sve činjenice može da ukloni samo vlasnik porodice."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有家庭所有者才能移除所有信息。"
+          }
+        }
+      }
+    },
+    "Only the family owner can add facts now." : {
+      "comment" : "Error when adding a fact after the owner made adding owner-only (not_family_owner).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fakten kann jetzt nur hinzufügen, wer die Familie verwaltet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora solo quien administra la familia puede añadir datos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désormais, seul le propriétaire de la famille peut ajouter des infos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在、情報を追加できるのはファミリーのオーナーだけです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Теперь добавлять факты может только владелец семьи."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сада чињенице може да додаје само власник породице."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sada činjenice može da dodaje samo vlasnik porodice."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在只有家庭所有者才能添加信息。"
+          }
+        }
+      }
+    },
+    "A fact can't be empty, and can be at most 500 characters." : {
+      "comment" : "Error when the server refuses a fact's text (validation).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Fakt darf nicht leer sein und höchstens 500 Zeichen haben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un dato no puede estar vacío y puede tener como máximo 500 caracteres."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une info ne peut pas être vide et fait au plus 500 caractères."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情報は空にできず、500文字以内にする必要があります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Факт не может быть пустым и может содержать не больше 500 символов."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чињеница не може да буде празна и може да има највише 500 знакова."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Činjenica ne može da bude prazna i može da ima najviše 500 znakova."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "信息不能为空，且最多 500 个字符。"
+          }
+        }
+      }
+    },
+    "Couldn't load the family's facts." : {
+      "comment" : "Error on the Family Facts screen when the list could not be read.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Fakten der Familie konnten nicht geladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron cargar los datos de la familia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les infos de la famille."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファミリーの情報を読み込めませんでした。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить факты семьи."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чињенице породице нису могле да се учитају."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Činjenice porodice nisu mogle da se učitaju."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载家庭信息。"
+          }
+        }
+      }
+    },
+    "Instructions can be at most 2,000 characters." : {
+      "comment" : "Shown in red under the owner's instructions for the assistant when they are too long.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anweisungen dürfen höchstens 2.000 Zeichen haben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las instrucciones pueden tener como máximo 2000 caracteres."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les instructions font au plus 2 000 caractères."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指示は2,000文字以内にしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Инструкции могут содержать не больше 2000 символов."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Упутства могу да имају највише 2.000 знакова."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uputstva mogu da imaju najviše 2.000 znakova."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说明最多 2,000 个字符。"
+          }
+        }
+      }
+    },
+    "This text has a character in it that can't be saved." : {
+      "comment" : "Shown in red under a fact or the assistant's instructions when a pasted text holds a control character the server refuses.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Text enthält ein Zeichen, das nicht gespeichert werden kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este texto contiene un carácter que no se puede guardar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce texte contient un caractère qui ne peut pas être enregistré."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このテキストには保存できない文字が含まれています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этом тексте есть символ, который нельзя сохранить."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Овај текст садржи знак који не може да се сачува."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj tekst sadrži znak koji ne može da se sačuva."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文本包含无法保存的字符。"
+          }
+        }
+      }
+    },
+    "Instructions for the assistant" : {
+      "comment" : "Header of the section where the family's owner writes the assistant's instructions; members see them read-only under the same header.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anweisungen für den Assistenten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instrucciones para el asistente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instructions pour l’assistant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントへの指示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Инструкции для ассистента"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Упутства за асистента"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uputstva za asistenta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给助手的说明"
+          }
+        }
+      }
+    },
+    "Written by the family owner. They go with every question asked in this family." : {
+      "comment" : "Footer under the owner's instructions for the assistant, as a member sees them.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschrieben von der Person, die die Familie verwaltet. Sie gehen mit jeder Frage mit, die in dieser Familie gestellt wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las escribe quien administra la familia. Van con cada pregunta que se hace en esta familia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrites par le propriétaire de la famille. Elles accompagnent chaque question posée dans cette famille."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファミリーのオーナーが書いたものです。このファミリーでの質問すべてに添えて送られます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Их пишет владелец семьи. Они отправляются с каждым вопросом, заданным в этой семье."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пише их власник породице. Иду уз свако питање постављено у овој породици."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piše ih vlasnik porodice. Idu uz svako pitanje postavljeno u ovoj porodici."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由家庭所有者撰写。在本家庭中提出的每个问题都会附带这些说明。"
+          }
+        }
+      }
+    },
+    "Things the family saved for the assistant to know." : {
+      "comment" : "Footer under the Family Facts row a member sees on the Family screen.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was die Familie für den Assistenten gespeichert hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que la familia guardó para que el asistente lo sepa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que la famille a enregistré pour que l’assistant le sache."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントに知っておいてほしいことを、ファミリーが保存したものです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "То, что семья сохранила, чтобы ассистент это знал."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оно што је породица сачувала да асистент зна."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ono što je porodica sačuvala da asistent zna."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭为让助手了解而保存的内容。"
+          }
+        }
+      }
+    },
+    "Family Facts" : {
+      "comment" : "The facts the family saved for its assistant: a row on the Family screen and the title of the screen that lists them.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Familienfakten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datos de la familia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Infos de la famille"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファミリーの情報"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Факты о семье"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чињенице о породици"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Činjenice o porodici"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭信息"
+          }
+        }
+      }
+    },
+    "How the assistant should answer in this family" : {
+      "comment" : "Placeholder of the owner's instructions field for the assistant.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie der Assistent in dieser Familie antworten soll"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cómo debe responder el asistente en esta familia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment l’assistant doit répondre dans cette famille"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファミリーでアシスタントがどう答えるべきか"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как ассистенту отвечать в этой семье"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Како асистент треба да одговара у овој породици"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kako asistent treba da odgovara u ovoj porodici"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助手在本家庭中应如何回答"
+          }
+        }
+      }
+    },
+    "What the assistant should be in this family — its tone, what it is for, what it should not do. They go with every question asked in this family, and everyone in the family can read them." : {
+      "comment" : "Explanation under the owner's instructions field for the assistant.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was der Assistent in dieser Familie sein soll — sein Ton, wofür er da ist, was er nicht tun soll. Sie gehen mit jeder Frage mit, die in dieser Familie gestellt wird, und alle in der Familie können sie lesen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que el asistente debe ser en esta familia: su tono, para qué sirve y qué no debe hacer. Van con cada pregunta que se hace en esta familia, y toda la familia puede leerlas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que l’assistant doit être dans cette famille — son ton, à quoi il sert, ce qu’il ne doit pas faire. Elles accompagnent chaque question posée dans cette famille, et toute la famille peut les lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファミリーでのアシスタントのあり方（口調、何のためにいるか、してはいけないこと）です。このファミリーでの質問すべてに添えて送られ、ファミリーの全員が読めます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каким ассистенту быть в этой семье — его тон, для чего он, чего ему не делать. Они отправляются с каждым вопросом, заданным в этой семье, и вся семья может их прочитать."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Какав асистент треба да буде у овој породици — његов тон, чему служи, шта не треба да ради. Иду уз свако питање постављено у овој породици, и сви у породици могу да их прочитају."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kakav asistent treba da bude u ovoj porodici — njegov ton, čemu služi, šta ne treba da radi. Idu uz svako pitanje postavljeno u ovoj porodici, i svi u porodici mogu da ih pročitaju."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助手在本家庭中应有的样子——语气、用途，以及不该做的事。在本家庭中提出的每个问题都会附带这些说明，家庭里的每个人都能看到。"
+          }
+        }
+      }
+    },
+    "Only me" : {
+      "comment" : "Choice in Who can add facts: only the family's owner, who is the reader, may add facts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur ich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo yo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moi seulement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分だけ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только я"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Само ја"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Samo ja"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅我"
+          }
+        }
+      }
+    },
+    "Every member" : {
+      "comment" : "Choice in Who can add facts: every member of the family may add facts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Mitglieder"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos los miembros"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les membres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバー全員"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все участники"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сви чланови"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Svi članovi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有成员"
+          }
+        }
+      }
+    },
+    "Facts for the assistant" : {
+      "comment" : "Header of the owner's section with the Use the family's facts switch.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fakten für den Assistenten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datos para el asistente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Infos pour l’assistant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタント用の情報"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Факты для ассистента"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чињенице за асистента"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Činjenice za asistenta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给助手的信息"
+          }
+        }
+      }
+    },
+    "Use the family's facts" : {
+      "comment" : "The owner's switch: whether the facts the family saved are sent to the assistant with its questions.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fakten der Familie verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar los datos de la familia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser les infos de la famille"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファミリーの情報を使う"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использовать факты о семье"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Користи чињенице о породици"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koristi činjenice o porodici"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用家庭信息"
+          }
+        }
+      }
+    },
+    "Who can add facts" : {
+      "comment" : "The owner's picker: who may add facts — Only me or Every member.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wer Fakten hinzufügen kann"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quién puede añadir datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qui peut ajouter des infos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情報を追加できる人"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кто может добавлять факты"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ко може да додаје чињенице"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ko može da dodaje činjenice"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "谁可以添加信息"
+          }
+        }
+      }
+    },
+    "With this on, each fact is sent, when it is saved, to the service your server uses to find the facts that match a question, and the few facts closest to each question then go to the assistant with it. With it off, the facts are kept and none of them is sent. It is off unless you turn it on. Whoever added a fact can always remove it, and you can remove any." : {
+      "comment" : "Explanation under the owner's Use the family's facts switch.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn das an ist, wird jeder Fakt beim Speichern an den Dienst gesendet, mit dem dein Server die zu einer Frage passenden Fakten findet, und die wenigen Fakten, die einer Frage am nächsten kommen, gehen dann mit ihr an den Assistenten. Wenn es aus ist, werden die Fakten aufbewahrt und keiner davon wird gesendet. Es ist aus, bis du es einschaltest. Wer einen Fakt hinzugefügt hat, kann ihn immer entfernen, und du kannst jeden entfernen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con esto activado, cada dato se envía, al guardarlo, al servicio que usa tu servidor para encontrar los datos que encajan con una pregunta, y los pocos datos más cercanos a cada pregunta van luego al asistente con ella. Con esto desactivado, los datos se guardan y no se envía ninguno. Está desactivado hasta que lo actives. Quien añadió un dato siempre puede quitarlo, y tú puedes quitar cualquiera."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec ceci activé, chaque info est envoyée, quand elle est enregistrée, au service que ton serveur utilise pour trouver les infos qui correspondent à une question, puis les quelques infos les plus proches de chaque question sont envoyées à l’assistant avec elle. Désactivé, les infos sont gardées et aucune n’est envoyée. C’est désactivé tant que tu ne l’actives pas. La personne qui a ajouté une info peut toujours la retirer, et tu peux retirer n’importe laquelle."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これをオンにすると、各情報は保存時に、質問に合う情報を見つけるためにサーバーが使うサービスへ送られ、各質問に最も近いいくつかの情報が質問と一緒にアシスタントへ送られます。オフの間、情報は保存されたままで、どれも送られません。オンにするまではオフのままです。情報を追加した人はいつでも削除でき、あなたはどの情報でも削除できます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда это включено, каждый факт при сохранении отправляется в сервис, с помощью которого твой сервер находит факты, подходящие к вопросу, а несколько самых близких к вопросу фактов затем уходят вместе с ним ассистенту. Когда выключено, факты хранятся и ни один не отправляется. Выключено, пока ты не включишь. Тот, кто добавил факт, всегда может его убрать, а ты можешь убрать любой."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Када је ово укључено, свака чињеница се при чувању шаље сервису који твој сервер користи да нађе чињенице које одговарају питању, а неколико чињеница најближих сваком питању онда иде асистенту уз њега. Када је искључено, чињенице се чувају и ниједна се не шаље. Искључено је док га не укључиш. Ко је додао чињеницу увек може да је уклони, а ти можеш да уклониш било коју."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kada je ovo uključeno, svaka činjenica se pri čuvanju šalje servisu koji tvoj server koristi da nađe činjenice koje odgovaraju pitanju, a nekoliko činjenica najbližih svakom pitanju onda ide asistentu uz njega. Kada je isključeno, činjenice se čuvaju i nijedna se ne šalje. Isključeno je dok ga ne uključiš. Ko je dodao činjenicu uvek može da je ukloni, a ti možeš da ukloniš bilo koju."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，每条信息在保存时会发送到你的服务器用来查找与问题相符信息的服务，之后与每个问题最接近的几条信息会随问题一起发送给助手。关闭时，信息会被保留，且不会发送任何一条。除非你打开，否则它是关闭的。添加信息的人随时可以移除它，你可以移除任何一条。"
+          }
+        }
+      }
+    },
+    "The assistant will no longer know it." : {
+      "comment" : "Message of the confirmation before a fact is removed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Assistent weiß es dann nicht mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El asistente dejará de saberlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’assistant ne le saura plus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントはこの情報を知らなくなります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ассистент больше не будет этого знать."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Асистент то више неће знати."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asistent to više neće znati."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助手将不再知道这条信息。"
+          }
+        }
+      }
+    },
+    "The assistant will no longer know any of them. This can't be undone." : {
+      "comment" : "Message of the confirmation before the owner removes all of the family's facts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Assistent weiß dann keinen davon mehr. Das lässt sich nicht rückgängig machen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El asistente dejará de saber todos ellos. Esto no se puede deshacer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’assistant n’en saura plus aucune. C’est irréversible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントはどの情報も知らなくなります。この操作は取り消せません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ассистент больше не будет знать ни одного из них. Это нельзя отменить."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Асистент више неће знати ниједну од њих. Ово не може да се поништи."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asistent više neće znati nijednu od njih. Ovo ne može da se poništi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助手将不再知道其中任何一条。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "The message was cut to 500 characters, the most one fact can hold." : {
+      "comment" : "Under the Add a fact field when it was filled from a message longer than one fact can be.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht wurde auf 500 Zeichen gekürzt, mehr fasst ein Fakt nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mensaje se recortó a 500 caracteres, lo máximo que cabe en un dato."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le message a été coupé à 500 caractères, le maximum pour une info."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージは、1つの情報に入る上限の500文字に切り詰められました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сообщение обрезано до 500 символов — больше в один факт не помещается."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Порука је скраћена на 500 знакова, највише што једна чињеница може да има."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poruka je skraćena na 500 znakova, najviše što jedna činjenica može da ima."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息已截断为 500 个字符，这是一条信息能容纳的上限。"
+          }
+        }
+      }
+    },
+    "A fact can be at most 500 characters." : {
+      "comment" : "Shown in red under the Add a fact field when the text is too long.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Fakt darf höchstens 500 Zeichen haben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un dato puede tener como máximo 500 caracteres."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une info fait au plus 500 caractères."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情報は500文字以内にしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Факт может содержать не больше 500 символов."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чињеница може да има највише 500 знакова."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Činjenica može da ima najviše 500 znakova."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一条信息最多 500 个字符。"
+          }
+        }
+      }
+    },
+    "Everyone in the family can read it, and the assistant may repeat it to anyone in the family." : {
+      "comment" : "Under the Add a fact field: who will be able to see the fact.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle in der Familie können ihn lesen, und der Assistent kann ihn allen in der Familie wiedergeben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toda la familia puede leerlo, y el asistente puede repetírselo a cualquiera de la familia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toute la famille peut la lire, et l’assistant peut la répéter à n’importe qui dans la famille."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファミリーの全員が読むことができ、アシスタントはファミリーの誰にでもこの内容を伝えることがあります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Его может прочитать вся семья, а ассистент может пересказать его любому в семье."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сви у породици могу да је прочитају, а асистент може да је понови било коме у породици."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Svi u porodici mogu da je pročitaju, a asistent može da je ponovi bilo kome u porodici."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭里的每个人都能看到它，助手也可能向家庭中的任何人复述它。"
+          }
+        }
+      }
+    },
+    "Characters: %lld of %lld" : {
+      "comment" : "Spoken by VoiceOver for the counter under a fact or the instructions: how many characters are typed, then the most allowed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeichen: %lld von %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caracteres: %lld de %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caractères : %lld sur %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字数：%lld／%lld"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Символов: %lld из %lld"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Знакова: %lld од %lld"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znakova: %lld od %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字符数：%lld/%lld"
+          }
+        }
+      }
+    },
+    "Remove All Facts…" : {
+      "comment" : "The owner's button at the bottom of Family Facts; asks before removing every fact.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Fakten entfernen…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar todos los datos…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer toutes les infos…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての情報を削除…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать все факты…"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уклони све чињенице…"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukloni sve činjenice…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所有信息…"
+          }
+        }
+      }
+    },
+    "Remove All Facts" : {
+      "comment" : "The destructive button in the confirmation before every fact of the family is removed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Fakten entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar todos los datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer toutes les infos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての情報を削除"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать все факты"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уклони све чињенице"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukloni sve činjenice"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所有信息"
+          }
+        }
+      }
+    },
+    "Something the assistant should know" : {
+      "comment" : "Placeholder of the Add a fact field.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etwas, das der Assistent wissen soll"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo que el asistente debería saber"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelque chose que l’assistant devrait savoir"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントに知っておいてほしいこと"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "То, что ассистенту стоит знать"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нешто што асистент треба да зна"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nešto što asistent treba da zna"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助手应该知道的事"
+          }
+        }
+      }
+    },
+    "No facts yet" : {
+      "comment" : "Empty state of the Family Facts screen.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Fakten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas encore d’infos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情報はまだありません"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фактов пока нет"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Још нема чињеница"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Još nema činjenica"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有信息"
+          }
+        }
+      }
+    },
+    "Add a fact" : {
+      "comment" : "Title of the sheet that adds a fact, and the spoken name of the Add button on Family Facts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fakt hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir un dato"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter une info"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情報を追加"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить факт"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додај чињеницу"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj činjenicu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加信息"
+          }
+        }
+      }
+    },
+    "Remove this fact?" : {
+      "comment" : "Title of the confirmation before a fact is removed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Fakt entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar este dato?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer cette info ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この情報を削除しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать этот факт?"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уклонити ову чињеницу?"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukloniti ovu činjenicu?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除这条信息？"
+          }
+        }
+      }
+    },
+    "Remove all of the family's facts?" : {
+      "comment" : "Title of the confirmation before the owner removes every fact of the family.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Fakten der Familie entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar todos los datos de la familia?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer toutes les infos de la famille ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファミリーのすべての情報を削除しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать все факты о семье?"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уклонити све чињенице о породици?"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukloniti sve činjenice o porodici?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所有家庭信息？"
+          }
+        }
+      }
+    },
+    "These facts are kept, but the assistant isn't using them until you turn on Use the family's facts." : {
+      "comment" : "Note on Family Facts for the owner while the Use the family's facts switch is off.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Fakten werden aufbewahrt, aber der Assistent nutzt sie erst, wenn du „Fakten der Familie verwenden“ einschaltest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos datos se guardan, pero el asistente no los usa hasta que actives «Usar los datos de la familia»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces infos sont gardées, mais l’assistant ne les utilise pas tant que tu n’actives pas « Utiliser les infos de la famille »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの情報は保存されていますが、「ファミリーの情報を使う」をオンにするまでアシスタントは使いません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эти факты хранятся, но ассистент не использует их, пока ты не включишь «Использовать факты о семье»."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ове чињенице се чувају, али их асистент не користи док не укључиш „Користи чињенице о породици“."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ove činjenice se čuvaju, ali ih asistent ne koristi dok ne uključiš „Koristi činjenice o porodici“."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些信息会被保留，但在你打开“使用家庭信息”之前，助手不会使用它们。"
+          }
+        }
+      }
+    },
+    "These facts are kept, but the assistant isn't using them until the family owner turns on Use the family's facts." : {
+      "comment" : "Note on Family Facts for a member while the owner's Use the family's facts switch is off.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Fakten werden aufbewahrt, aber der Assistent nutzt sie erst, wenn die Person, die die Familie verwaltet, „Fakten der Familie verwenden“ einschaltet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos datos se guardan, pero el asistente no los usa hasta que quien administra la familia active «Usar los datos de la familia»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces infos sont gardées, mais l’assistant ne les utilise pas tant que le propriétaire de la famille n’active pas « Utiliser les infos de la famille »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの情報は保存されていますが、ファミリーのオーナーが「ファミリーの情報を使う」をオンにするまでアシスタントは使いません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эти факты хранятся, но ассистент не использует их, пока владелец семьи не включит «Использовать факты о семье»."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ове чињенице се чувају, али их асистент не користи док власник породице не укључи „Користи чињенице о породици“."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ove činjenice se čuvaju, ali ih asistent ne koristi dok vlasnik porodice ne uključi „Koristi činjenice o porodici“."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些信息会被保留，但在家庭所有者打开“使用家庭信息”之前，助手不会使用它们。"
+          }
+        }
+      }
+    },
+    "Add things the assistant should know about your family — names, birthdays, allergies, house rules." : {
+      "comment" : "Empty state of Family Facts for somebody who may add facts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Füge hinzu, was der Assistent über deine Familie wissen soll — Namen, Geburtstage, Allergien, Hausregeln."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade lo que el asistente debería saber de tu familia: nombres, cumpleaños, alergias, normas de la casa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoute ce que l’assistant devrait savoir sur ta famille — prénoms, anniversaires, allergies, règles de la maison."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントに知っておいてほしいファミリーのことを追加しましょう。名前、誕生日、アレルギー、家のルールなど。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавь то, что ассистенту стоит знать о твоей семье, — имена, дни рождения, аллергии, правила дома."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додај оно што асистент треба да зна о твојој породици — имена, рођендане, алергије, кућна правила."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj ono što asistent treba da zna o tvojoj porodici — imena, rođendane, alergije, kućna pravila."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加助手应该了解的家庭信息——名字、生日、过敏情况、家规。"
+          }
+        }
+      }
+    },
+    "Nobody has saved anything for the assistant to know yet." : {
+      "comment" : "Empty state of Family Facts for a member who may not add facts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bisher hat niemand etwas für den Assistenten gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nadie ha guardado todavía nada para que el asistente lo sepa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personne n’a encore rien enregistré pour l’assistant."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントに知ってほしいことは、まだ誰も保存していません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока никто ничего не сохранил для ассистента."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Још нико није сачувао ништа што асистент треба да зна."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Još niko nije sačuvao ništa što asistent treba da zna."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有人为助手保存任何内容。"
+          }
+        }
+      }
+    },
+    "With each question, the assistant is sent the few facts closest to it. Everyone in the family can read these facts, and the assistant may repeat any of them to anyone in the family." : {
+      "comment" : "Footer under the list of facts on Family Facts.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit jeder Frage bekommt der Assistent die wenigen Fakten, die ihr am nächsten kommen. Alle in der Familie können diese Fakten lesen, und der Assistent kann jeden davon allen in der Familie wiedergeben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con cada pregunta, el asistente recibe los pocos datos más cercanos a ella. Toda la familia puede leer estos datos, y el asistente puede repetir cualquiera de ellos a cualquiera de la familia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À chaque question, l’assistant reçoit les quelques infos les plus proches. Toute la famille peut lire ces infos, et l’assistant peut répéter n’importe laquelle à n’importe qui dans la famille."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問のたびに、その質問に最も近いいくつかの情報がアシスタントに送られます。これらの情報はファミリーの全員が読むことができ、アシスタントはどの情報もファミリーの誰にでも伝えることがあります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С каждым вопросом ассистент получает несколько самых близких к нему фактов. Эти факты может прочитать вся семья, а ассистент может пересказать любой из них кому угодно в семье."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уз свако питање асистент добија неколико чињеница које су му најближе. Сви у породици могу да прочитају ове чињенице, а асистент може било коју од њих да понови било коме у породици."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uz svako pitanje asistent dobija nekoliko činjenica koje su mu najbliže. Svi u porodici mogu da pročitaju ove činjenice, a asistent može bilo koju od njih da ponovi bilo kome u porodici."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次提问时，助手会收到与问题最接近的几条信息。家庭里的每个人都能看到这些信息，助手也可能向家庭中的任何人复述其中任何一条。"
+          }
+        }
+      }
+    },
+    "Add to Family Facts" : {
+      "comment" : "Item in a message's menu: opens Add a fact with the message's text in it. Keep it short — the menu is narrow.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu Fakten hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar como dato"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter aux infos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情報に追加"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить в факты"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додај у чињенице"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj u činjenice"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加到家庭信息"
+          }
+        }
+      }
+    },
+    "Save to Photos" : {
+      "comment" : "iPhone and iPad: an item in a message's long-press menu and in the photo viewer's Save menu that puts a photo, video or GIF in the Photos library (#138). Use the name of the Photos app in your language, as the system does.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Fotos sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar en Fotos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer dans Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“写真”に保存"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранить в Фото"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сачувај у Фотографије"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sačuvaj u Fotografije"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存到“照片”"
+          }
+        }
+      }
+    },
+    "Saved to Photos" : {
+      "comment" : "iPhone and iPad: a short confirmation after a photo, video or GIF was put in the Photos library (#138).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Fotos gesichert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado en Fotos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré dans Photos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“写真”に保存しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено в Фото"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сачувано у Фотографије"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sačuvano u Fotografije"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存到“照片”"
+          }
+        }
+      }
+    },
+    "Saved to Files" : {
+      "comment" : "iPhone and iPad: a short confirmation after an attachment was saved with the Files app (#138).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Dateien gesichert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado en Archivos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré dans Fichiers"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“ファイル”に保存しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено в Файлах"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сачувано у Датотеке"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sačuvano u Datoteke"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存到“文件”"
+          }
+        }
+      }
+    },
+    "Saving…" : {
+      "comment" : "Shown while an attachment is being put in the Photos library (#138).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gesichert…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardando…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存中…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранение…"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чување…"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čuvanje…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在保存…"
+          }
+        }
+      }
+    },
+    "Couldn't download that to save." : {
+      "comment" : "Shown when an attachment's file could not be fetched from the server to save it (#138).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Sichern konnte nichts geladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo descargar para guardarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de télécharger pour l’enregistrer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存のためのダウンロードに失敗しました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось скачать, чтобы сохранить."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Преузимање ради чувања није успело."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preuzimanje radi čuvanja nije uspelo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载以保存。"
+          }
+        }
+      }
+    },
+    "Family needs permission to add to your Photos. Turn it on in Settings." : {
+      "comment" : "iPhone and iPad: shown with Open Settings when saving an attachment to Photos was refused, because adding to the Photos library is not allowed (#138).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family braucht die Berechtigung, zu deinen Fotos hinzuzufügen. Schalte sie in den Einstellungen ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family necesita permiso para añadir a tus Fotos. Actívalo en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family a besoin de l’autorisation d’ajouter à tes Photos. Active-la dans Réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family が“写真”に追加する許可が必要です。「設定」でオンにしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family нужно разрешение на добавление в Фото. Включи его в Настройках."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family треба дозволу за додавање у Фотографије. Укључи је у Подешавањима."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family treba dozvolu za dodavanje u Fotografije. Uključi je u Podešavanjima."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family 需要添加到你的“照片”的权限。请在“设置”中开启。"
+          }
+        }
+      }
+    },
+    "Saved" : {
+      "comment" : "Mac: a short confirmation over the composer, or at the bottom of the photo window, after an attachment was saved with the save panel (#183). Followed by a Show in Finder button.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesichert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сачувано"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sačuvano"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存"
+          }
+        }
+      }
+    },
+    "Show in Finder" : {
+      "comment" : "Mac: the button beside \"Saved\" that opens the Finder with the saved attachment selected (#183). Use the Finder's own wording for this command in your language.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Finder zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar en el Finder"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher dans le Finder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finderで表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать в Finder"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прикажи у Finder-у"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prikaži u Finder-u"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在访达中显示"
+          }
+        }
+      }
+    },
+    "Couldn't open that file." : {
+      "comment" : "Mac: said over the composer when a file attachment was downloaded but no app on the Mac could open it (#183).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei konnte nicht geöffnet werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir ese archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir ce fichier."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファイルを開けませんでした。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось открыть этот файл."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Та датотека није отворена."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta datoteka nije otvorena."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开该文件。"
           }
         }
       }

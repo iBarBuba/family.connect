@@ -16,8 +16,8 @@
 
 package me.nettrash.familyconnect.ui.thread
 
+import android.widget.Toast
 import me.nettrash.familyconnect.ui.components.ProseKeyboard
-import me.nettrash.familyconnect.ui.components.EmojiTypingField
 import me.nettrash.familyconnect.ui.chat.LocalTranscripts
 import androidx.compose.runtime.CompositionLocalProvider
 import android.Manifest
@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -46,11 +44,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,22 +63,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import me.nettrash.familyconnect.R
 import me.nettrash.familyconnect.data.net.dto.AttachmentDto
-import me.nettrash.familyconnect.data.repo.GallerySaver
 import me.nettrash.familyconnect.ui.components.AttachmentAlbum
 import me.nettrash.familyconnect.ui.chat.AttachmentViewer
 import me.nettrash.familyconnect.ui.chat.ChatListItem
@@ -89,6 +82,7 @@ import me.nettrash.familyconnect.ui.chat.DateSeparatorPill
 import me.nettrash.familyconnect.ui.chat.MessageBubble
 import me.nettrash.familyconnect.ui.chat.NoLinkPreviews
 import me.nettrash.familyconnect.ui.components.LocalMotionHold
+import me.nettrash.familyconnect.util.AttachmentSaving
 import me.nettrash.familyconnect.util.GroupRules
 import me.nettrash.familyconnect.util.MemberMention
 import me.nettrash.familyconnect.ui.chat.MentionSuggestionsRow
@@ -104,12 +98,19 @@ import me.nettrash.familyconnect.ui.chat.composerFieldColors
 import me.nettrash.familyconnect.ui.chat.composerFieldPadding
 import me.nettrash.familyconnect.ui.components.ConversationColumn
 import me.nettrash.familyconnect.ui.components.conversationComposerColumn
+import me.nettrash.familyconnect.ui.chat.openWithSystem
+import me.nettrash.familyconnect.ui.chat.rememberDocumentSave
 import me.nettrash.familyconnect.ui.chat.shareWithSystem
 import me.nettrash.familyconnect.ui.components.AssistantConsentDialog
+import me.nettrash.familyconnect.ui.components.EmojiTypingInput
 import me.nettrash.familyconnect.ui.stickers.StickerNotices
 import me.nettrash.familyconnect.ui.stickers.StickerPanelSheet
 import me.nettrash.familyconnect.ui.stickers.StickerPreviewDialog
 import me.nettrash.familyconnect.ui.stickers.StickerViewModel
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -158,22 +159,19 @@ fun ThreadScreen(
     // Rows this reader has peeked at: per row, per screen, never stored —
     // the chat's own reveal (protocol.md, "Blocking a member").
     val revealedMessages = remember { mutableStateSetOf<String>() }
-    // A TextFieldValue rather than a String, for the caret: the String
-    // overload keeps the previous selection offset when the text is
-    // replaced from outside, so accepting "@Anna " while the caret sat
-    // after "@An" would leave it INSIDE the name, and the next keystroke
-    // would split the token the server checks for
-    // (docs/protocol.md, "Mentioning a member").
-    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(""))
-    }
+    // The reply's text, kept across a rotation. Accepting "@Anna " puts the
+    // caret after the name (setTextAndPlaceCursorAtEnd): left where it sat
+    // after "@An", the next keystroke would split the token the server
+    // checks for (docs/protocol.md, "Mentioning a member").
+    val draft = rememberTextFieldState()
     // Emoji as you type (#101): the live replacement a Backspace takes back.
-    val replyEmoji = remember { EmojiTypingField() }
+    val replyEmoji = remember { EmojiTypingInput() }
     // The Send disc's own focus, as the chat's slot has one.
     val sendFocus = remember { FocusRequester() }
     var viewingAlbum by remember { mutableStateOf<AttachmentAlbum?>(null) }
-    var pendingSave by remember { mutableStateOf<AttachmentDto?>(null) }
+    var pendingSave by remember { mutableStateOf<Pair<AttachmentDto, String>?>(null) }
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // The chat's rule for moving pictures, here too: they hold still while
@@ -189,15 +187,41 @@ fun ThreadScreen(
         if (items.isNotEmpty()) listState.animateScrollToItem(items.lastIndex)
     }
 
-    val runSave: (AttachmentDto) -> Unit = { attachment ->
-        scope.launch { viewModel.saveToGallery(context, attachment) }
+    // Saving and sharing from the viewer, and opening a file (#138). A
+    // thread has no strip under its composer, so every outcome is a toast:
+    // a save that says nothing, or a refused permission dropped silently,
+    // reads as a tap that did nothing.
+    val say: (Int) -> Unit = { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+    val sayOutcome: (AttachmentSaving.Outcome) -> Unit = { say(AttachmentSaving.message(it)) }
+    val runSave: (AttachmentDto, String) -> Unit = { attachment, name ->
+        scope.launch { sayOutcome(viewModel.saveToGallery(context, attachment, name)) }
     }
     val requestStorage = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val attachment = pendingSave
+        val save = pendingSave
         pendingSave = null
-        if (attachment != null && granted) runSave(attachment)
+        when {
+            save == null -> Unit
+            granted -> runSave(save.first, save.second)
+            else -> sayOutcome(AttachmentSaving.Outcome.NEEDS_PERMISSION)
+        }
+    }
+    val saveToDocument = rememberDocumentSave(
+        onChosen = { attachment, destination ->
+            scope.launch { sayOutcome(viewModel.saveToDocument(attachment, destination)) }
+        },
+        onOrphaned = { destination -> scope.launch { viewModel.discardDocument(destination) } },
+    )
+    // A file in the chain opens in the app that reads it, as in the chat.
+    val openFile: (AttachmentDto) -> Unit = { attachment ->
+        scope.launch {
+            val file = viewModel.localFile(attachment)
+            when {
+                file == null -> say(R.string.e_download_failed)
+                !openWithSystem(context, file, attachment.mime) -> say(R.string.e_no_app_for_file)
+            }
+        }
     }
 
     // "Show text" under every recording here reaches the screen's own
@@ -234,7 +258,7 @@ fun ThreadScreen(
                 // the assistant, which the family chat's composer does. In a
                 // group, as in the family chat.
                 val mentionCandidates = if (GroupRules.offersMemberMentions(chat?.kind)) {
-                    MemberMention.query(draft.text)?.let { query ->
+                    MemberMention.query(draft.text.toString())?.let { query ->
                         MemberMention.candidates(
                             mentionRoster, query, excluding = blockedUserIds + setOfNotNull(myUserId),
                         ).map { MemberMention.Suggestion.Member(it) }
@@ -246,8 +270,7 @@ fun ThreadScreen(
                     MentionSuggestionsRow(
                         candidates = mentionCandidates,
                         onPick = { suggestion ->
-                            val accepted = MemberMention.accept(draft.text, suggestion)
-                            draft = TextFieldValue(accepted, TextRange(accepted.length))
+                            draft.setTextAndPlaceCursorAtEnd(MemberMention.accept(draft.text.toString(), suggestion))
                         },
                     )
                 }
@@ -256,8 +279,8 @@ fun ThreadScreen(
                 val canSend = hasRoot && draft.text.isNotBlank()
                 val sendReply = {
                     if (canSend) {
-                        viewModel.send(draft.text)
-                        draft = TextFieldValue("")
+                        viewModel.send(draft.text.toString())
+                        draft.clearText()
                     }
                 }
                 // The main composer's row, less what a thread does not have
@@ -289,16 +312,13 @@ fun ThreadScreen(
                             }
                         },
                     ) {
-                        // The value-based field, for the caret (see `draft`),
-                        // drawn by Material's own decoration so it takes the
-                        // pill's padding — the value-based TextField has no
-                        // contentPadding of its own.
-                        val fieldInteraction = remember { MutableInteractionSource() }
-                        val fieldColors = composerFieldColors()
-                        BasicTextField(
-                            value = draft,
+                        // The chat composer's field: the pill's padding and
+                        // colours, one line growing to five.
+                        TextField(
+                            state = draft,
                             // Emoji as you type (#101), like every prose field.
-                            onValueChange = { draft = replyEmoji.onValueChange(draft, it) },
+                            inputTransformation = replyEmoji,
+                            keyboardOptions = ProseKeyboard.Sentences,
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = ComposerPillMinHeight)
@@ -314,30 +334,19 @@ fun ThreadScreen(
                                         ComposerKeys.Action.NEWLINE, ComposerKeys.Action.PASS -> false
                                     }
                                 },
-                            textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = ProseKeyboard.Sentences,
-                            maxLines = 5,
-                            interactionSource = fieldInteraction,
-                            decorationBox = { innerTextField ->
-                                TextFieldDefaults.DecorationBox(
-                                    value = draft.text,
-                                    innerTextField = innerTextField,
-                                    enabled = true,
-                                    singleLine = false,
-                                    visualTransformation = VisualTransformation.None,
-                                    interactionSource = fieldInteraction,
-                                    placeholder = {
-                                        Text(
-                                            stringResource(R.string.s_reply_in_thread),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    colors = fieldColors,
-                                    contentPadding = composerFieldPadding(hasTrailing = stickers),
+                            contentPadding = composerFieldPadding(hasTrailing = stickers),
+                            placeholder = {
+                                Text(
+                                    stringResource(R.string.s_reply_in_thread),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
+                            lineLimits = TextFieldLineLimits.MultiLine(
+                                minHeightInLines = 1,
+                                maxHeightInLines = 5,
+                            ),
+                            colors = composerFieldColors(),
                         )
                     }
                     RecordSendButton(
@@ -412,17 +421,20 @@ fun ThreadScreen(
                                     onOpenAttachment = { attachment ->
                                         // Photos and videos open in the viewer,
                                         // paged through the message's media as
-                                        // in the chat. A file has nothing to
-                                        // open here.
+                                        // in the chat; a file opens in the app
+                                        // that reads it (#138).
                                         if (attachment.isSticker) {
                                             // A sticker is shown larger, with
                                             // "Add to family stickers" — as in
                                             // the chat, not in the photo viewer.
                                             viewingSticker = attachment
-                                        } else if (!attachment.isFile) {
+                                        } else if (attachment.isFile) {
+                                            openFile(attachment)
+                                        } else {
                                             viewingAlbum = AttachmentAlbum.opening(
                                                 item.entity.attachmentList,
                                                 attachment,
+                                                sentAt = item.entity.createdAt,
                                             )
                                         }
                                     },
@@ -508,18 +520,28 @@ fun ThreadScreen(
             onShare = { attachment ->
                 viewingAlbum = null
                 scope.launch {
-                    viewModel.localFile(attachment)?.let { file ->
-                        shareWithSystem(context, file, attachment.mime, "")
+                    val file = viewModel.localFile(attachment)
+                    when {
+                        file == null -> say(R.string.e_download_failed)
+                        !shareWithSystem(context, file, attachment.mime, "") -> say(R.string.e_no_app_for_file)
                     }
                 }
             },
-            onSave = { attachment ->
+            onSave = { attachment, action ->
                 viewingAlbum = null
-                if (viewModel.savingNeedsPermission) {
-                    pendingSave = attachment
-                    requestStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                } else {
-                    runSave(attachment)
+                val name = AttachmentSaving.fileName(
+                    attachment,
+                    album.items,
+                    album.sentAt ?: System.currentTimeMillis(),
+                    word = { resources.getString(AttachmentSaving.kindWord(it)) },
+                )
+                when {
+                    action != AttachmentSaving.Action.GALLERY -> saveToDocument(attachment, name)
+                    viewModel.savingNeedsPermission -> {
+                        pendingSave = attachment to name
+                        requestStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    }
+                    else -> runSave(attachment, name)
                 }
             },
             onDismiss = { viewingAlbum = null },

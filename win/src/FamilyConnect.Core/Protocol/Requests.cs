@@ -368,7 +368,23 @@ public sealed record FamilyDto(
     /// (docs/protocol.md, "Paid families"). Every member's app shows it as a banner; its absence on a read, or on a
     /// <c>family_plan</c> frame, is the deadline gone.
     /// </summary>
-    [property: JsonPropertyName("delete_at")] string? DeleteAt = null)
+    [property: JsonPropertyName("delete_at")] string? DeleteAt = null,
+    /// <summary>
+    /// The owner's instructions for the assistant (docs/protocol.md, "The family's own assistant"): at most 2 000
+    /// characters, sent with every question asked in this family, and read by every member. <c>""</c> when none; absent on
+    /// an older server, which reads as none too — through <see cref="FamilyConnect.Core.FamilyFacts.Instructions"/>.
+    /// </summary>
+    [property: JsonPropertyName("ai_instructions")] string? AiInstructions = null,
+    /// <summary>
+    /// The owner's switch for the family's facts: with it on, the facts closest to each question go to the assistant with
+    /// it. Off by default; with it off the facts are kept and none is sent. Absent on an older server, which reads as false.
+    /// </summary>
+    [property: JsonPropertyName("ai_facts")] bool AiFacts = false,
+    /// <summary>
+    /// Who may add a fact: <c>"owner"</c> (the default) or <c>"members"</c>. Anything else, and absent, is the owner alone
+    /// (<see cref="FamilyConnect.Core.FamilyFacts.Editors"/>).
+    /// </summary>
+    [property: JsonPropertyName("ai_facts_editors")] string? AiFactsEditors = null)
 {
     /// <summary>Whether the caller owns this family, as <c>GET /me</c>'s <c>families</c> says.</summary>
     public bool IsOwner => Role == "owner";
@@ -483,7 +499,34 @@ public sealed record AssistantDto(
     /// chose"). ALWAYS present on a server that knows it; absent on an older one, which reads as false — no places field.
     /// Bound to no family switch, <c>ai_lookups</c> included.
     /// </summary>
-    [property: JsonPropertyName("greeting_weather")] bool GreetingWeather = false);
+    [property: JsonPropertyName("greeting_weather")] bool GreetingWeather = false,
+    /// <summary>
+    /// Whether this server takes the family's own instructions (<c>ai_instructions</c>) — the owner's field is drawn only
+    /// where it does (docs/protocol.md, "The family's own assistant"). Absent on an older server, which reads as false.
+    /// </summary>
+    bool Instructions = false,
+    /// <summary>
+    /// Whether this server keeps the family's facts: the switch, who may add, the Family Facts list and "Add to Family
+    /// Facts" are all drawn only where it does. Absent on an older server, which reads as false — and has none of the
+    /// <c>…/assistant/facts</c> endpoints.
+    /// </summary>
+    bool Facts = false);
+
+/// <summary>
+/// One of the family's facts (docs/protocol.md, <c>AssistantFact</c>): at most 500 characters, already normalised by the
+/// server, with who added it — an id that may be a member who has since left — and when.
+/// </summary>
+public sealed record AssistantFactDto(
+    long Id,
+    string Text,
+    [property: JsonPropertyName("added_by")] long AddedBy,
+    [property: JsonPropertyName("created_at")] string? CreatedAt = null);
+
+/// <summary><c>GET /families/mine/assistant/facts</c>: every fact, oldest first, never paged.</summary>
+public sealed record AssistantFactsResponse(AssistantFactDto[]? Facts = null);
+
+/// <summary><c>POST /families/mine/assistant/facts</c>'s <c>201</c>: the fact as the server kept it.</summary>
+public sealed record AssistantFactResponse(AssistantFactDto Fact);
 
 /// <summary>
 /// <c>POST /me/assistant-consent</c> — this member's own answer to the assistant question, and
@@ -555,6 +598,20 @@ public sealed record FamilyPatch
     /// </summary>
     [JsonPropertyName("greeting_places")]
     public IReadOnlyList<string>? GreetingPlaces { get; init; }
+
+    /// <summary>
+    /// The family's instructions for the assistant, REPLACING what is stored, whole: <c>""</c> clears them and null (the
+    /// default) leaves them alone. Not a place where <c>null</c> means something — it is never sent.
+    /// </summary>
+    [JsonPropertyName("ai_instructions")]
+    public string? AiInstructions { get; init; }
+
+    [JsonPropertyName("ai_facts")]
+    public bool? AiFacts { get; init; }
+
+    /// <summary><c>"owner"</c> or <c>"members"</c>; null leaves it alone.</summary>
+    [JsonPropertyName("ai_facts_editors")]
+    public string? AiFactsEditors { get; init; }
 
     /// <summary>Send <c>"max_members": null</c> — clear the cap, rather than leave it alone.</summary>
     [JsonIgnore]

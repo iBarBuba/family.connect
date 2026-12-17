@@ -93,6 +93,10 @@ struct MacMessageRow: View {
     /// "Mentioning a member").
     var onTapMention: (Int64) -> Void = { _ in }
     var onOpenAttachment: (AttachmentDTO) -> Void = { _ in }
+    /// Save… or Share… one of this message's attachments from the menu
+    /// (#183). The conversation or the thread does it, and says how it went
+    /// in the strip where it says everything else.
+    var onAttachmentAction: (AttachmentDTO, MacAttachmentExport.Action) -> Void = { _, _ in }
     /// A drag out to the Finder found nothing to hand over — offline, a
     /// 404, or retention swept the attachment. The WINDOW says so, not this
     /// row: a row scrolls out from under its own message, and the composer
@@ -105,6 +109,9 @@ struct MacMessageRow: View {
     /// Clicking a call record rings the peer again; nil when calls are
     /// off on this server.
     var onCallBack: (() -> Void)? = nil
+    /// "Add to Family Facts": the message's words, for somebody who may add
+    /// a fact (`FamilyFacts.offersFromMessage`, #167). Nil when not offered.
+    var onAddFact: (() -> Void)? = nil
 
     @Environment(ChatSyncCoordinator.self) private var coordinator
     /// Shared preview cache — asking it for a link's state is what starts
@@ -121,8 +128,6 @@ struct MacMessageRow: View {
     @Environment(\.openURL) private var systemOpenURL
     /// What a recording's "Show text" asks (#79). Optional, as the store's.
     @Environment(AppSession.self) private var session: AppSession?
-    /// Why a recording's Save… could not finish, said rather than swallowed.
-    @State private var saveFailure: String?
     /// The in-flight deferred link open — non-nil exactly while a first
     /// click waits out the double-click window (see `handleLinkClick`).
     @State private var pendingLinkOpen: Task<Void, Never>?
@@ -347,20 +352,14 @@ struct MacMessageRow: View {
         }
         .onHover { hovering = $0 }
         .contextMenu { rowMenu }
-        .alert("Couldn't save that file",
-               isPresented: Binding(get: { saveFailure != nil },
-                                    set: { if !$0 { saveFailure = nil } })) {
-            Button("OK", role: .cancel) { saveFailure = nil }
-        } message: {
-            if let saveFailure { Text(verbatim: saveFailure) }
-        }
         .sheet(item: $reactionTarget, onDismiss: restoreReactionFocus) { target in
             VStack(spacing: 0) {
                 EmojiPickerView(account: target.account) { emoji in
                     reactionTarget = nil
                     Task {
                         guard target.account == ReactionRecents.Account.current else { return }
-                        await coordinator.toggleReaction(localID: target.id, emoji: emoji)
+                        await coordinator.toggleReaction(
+                            localID: target.id, emoji: emoji, countsUse: true)
                     }
                 }
                 Divider()
@@ -513,14 +512,7 @@ struct MacMessageRow: View {
         if !isHidden {
         if acked {
             Menu("React") {
-                ForEach(MessagePresentation.quickReactions, id: \.self) { emoji in
-                    Button(emoji) {
-                        Task {
-                            await coordinator.toggleReaction(
-                                localID: message.localID, emoji: emoji)
-                        }
-                    }
-                }
+                QuickReactionItems(coordinator: coordinator, localID: message.localID)
                 Divider()
                 Button("More reactions…", action: showReactionPicker)
             }
@@ -549,6 +541,14 @@ struct MacMessageRow: View {
             if canEdit, isMine, !isSticker, !isRecording, !message.body.isEmpty {
                 Button("Edit", action: onEdit)
             }
+            // Save… and Share… (#183): every attachment with a file — never
+            // a location. A recording's one Save… is in its own items
+            // above. Acked, as those are: an attachment still on its way up
+            // has nothing on the server to fetch. And not on a hidden row:
+            // a blocked member's file must not leave by this door either.
+            if !isRecording {
+                attachmentItems
+            }
             Divider()
         }
         if !message.body.isEmpty, !isRecording {
@@ -556,6 +556,11 @@ struct MacMessageRow: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(message.body, forType: .string)
             }
+        }
+        // Inside the not-hidden block, like Copy: a blocked member's words
+        // must not leave the row by this door either.
+        if let onAddFact {
+            Button("Add to Family Facts", action: onAddFact)
         }
         }
         if message.state == .failed && !isHidden {
@@ -571,9 +576,8 @@ struct MacMessageRow: View {
         // A native contextMenu, so items append freely — there is no size
         // arithmetic here, which is the one way the Mac menu is simpler
         // than the iOS one. It is also NOT the same menu: the Mac has
-        // React / See who reacted / Try Again / Delete and no Share, and
-        // porting the iOS row set wholesale would smuggle a Share item
-        // onto the Mac that nobody asked for.
+        // React / See who reacted / Try Again / Delete, and its Share… is
+        // for an attachment only (#183) — words are what Copy is for.
         // THE ASSISTANT'S REPLY, which has a Safety row of its own and only
         // the one: a reply can be reported — to the people who run the
         // server, never to the family owner — and there is nothing to
@@ -1068,29 +1072,31 @@ struct MacMessageRow: View {
                 }
             }
         }
-        Button("Save…") { saveRecording(attachment) }
+        Button("Save…") { onAttachmentAction(attachment, .save) }
     }
 
-    /// Save… for a recording: the file, downloaded if it has to be, written
-    /// where the person chooses — the attachment viewer's Save….
-    private func saveRecording(_ attachment: AttachmentDTO) {
-        Task {
-            guard let source = await coordinator.localFileURL(for: attachment) else {
-                saveFailure = String(localized: "The file could not be downloaded.")
-                return
-            }
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = attachment.name
-                ?? ChatSyncCoordinator.fallbackName(for: attachment)
-            guard panel.runModal() == .OK, let destination = panel.url else { return }
-            do {
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
+    /// Save… for every attachment with a file and Share… for the first
+    /// (`AttachmentSaving.macMenu`). Several attachments make Save a native
+    /// submenu of them — a file by its own name, anything else by its kind,
+    /// numbered — the Mac's way of the phone's save page.
+    @ViewBuilder
+    private var attachmentItems: some View {
+        let menu = AttachmentSaving.macMenu(message.attachments, isRecording: false)
+        if menu.saveChoices.count == 1, let only = menu.saveChoices.first {
+            Button("Save…") { onAttachmentAction(only.attachment, .save) }
+        } else if !menu.saveChoices.isEmpty {
+            Menu("Save") {
+                ForEach(menu.saveChoices, id: \.attachment.id) { choice in
+                    Button {
+                        onAttachmentAction(choice.attachment, .save)
+                    } label: {
+                        Label(choice.label, systemImage: choice.systemImage)
+                    }
                 }
-                try FileManager.default.copyItem(at: source, to: destination)
-            } catch {
-                saveFailure = error.localizedDescription
             }
+        }
+        if let target = menu.shareTarget {
+            Button("Share…") { onAttachmentAction(target, .share) }
         }
     }
 
@@ -1286,6 +1292,37 @@ private struct DoubleCheckmark: View {
         }
         .font(.caption2)
         .padding(.trailing, 4)
+    }
+}
+
+/// The emoji at the top of the "React" submenu: the quick set, then the
+/// reader's own habits (#135) — the emoji they used last and the ones they
+/// use most. The same list as the phone's capsule, without the reader's
+/// current reaction: the menu has never marked or added it.
+///
+/// A view of its own, and not a loop in `rowMenu`, for two reasons. The
+/// record is read from UserDefaults, and a row's body runs far more often
+/// than its menu opens. And the menu must follow the record: reading the
+/// coordinator's revision here is what rebuilds a menu made before the
+/// last reaction was counted.
+private struct QuickReactionItems: View {
+    /// Handed in, not read from the environment: the row already holds it,
+    /// and a menu is not a place to find out what the environment reaches.
+    let coordinator: ChatSyncCoordinator
+    let localID: String
+
+    var body: some View {
+        let _ = coordinator.reactionUsageRevision
+        let extras = ReactionRecents.Account.current
+            .map { ReactionUsage().quickExtras(for: $0) } ?? []
+        ForEach(MessagePresentation.capsuleEmojis(mine: nil, extras: extras), id: \.self) { emoji in
+            Button(emoji) {
+                Task {
+                    await coordinator.toggleReaction(
+                        localID: localID, emoji: emoji, countsUse: true)
+                }
+            }
+        }
     }
 }
 

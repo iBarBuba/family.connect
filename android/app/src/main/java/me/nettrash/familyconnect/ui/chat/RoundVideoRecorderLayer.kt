@@ -369,7 +369,7 @@ private fun RecorderOnScreen(recorder: AppVideoMessageRecorder, state: VideoMess
             )
         },
         onOpenSettings = {
-            runCatching {
+            val _ = runCatching {
                 context.startActivity(
                     Intent(
                         android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1050,7 +1050,7 @@ private fun Slot(
     // first frame, while the clip is checked), so the request at open lands
     // and Esc and Return reach the recorder from the start; a slot moved
     // between the row and the column asks again.
-    LaunchedEffect(focus, phase::class) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(focus, phase::class) { val _ = runCatching { focus.requestFocus() } }
     val sends = phase is VideoMessageRecorder.Phase.Review || phase is VideoMessageRecorder.Phase.Finishing
     val container = if (sends) MaterialTheme.colorScheme.primary else RecordingRed
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1295,7 +1295,7 @@ internal class ReviewPlayer(private val file: File, private val coordinator: Pla
     private var surface: Surface? = null
 
     val pause: () -> Unit = {
-        player?.runCatching { if (isPlaying) pause() }
+        val _ = player?.runCatching { if (isPlaying) pause() }
         playing = false
     }
 
@@ -1332,7 +1332,7 @@ internal class ReviewPlayer(private val file: File, private val coordinator: Pla
 
     fun attach(next: Surface?) {
         surface = next
-        player?.runCatching { setSurface(next) }
+        val _ = player?.runCatching { setSurface(next) }
     }
 
     fun progress(): Float {
@@ -1344,7 +1344,7 @@ internal class ReviewPlayer(private val file: File, private val coordinator: Pla
 
     fun release() {
         coordinator?.stopped(pause)
-        player?.runCatching { release() }
+        val _ = player?.runCatching { release() }
         player = null
         playing = false
         started = false

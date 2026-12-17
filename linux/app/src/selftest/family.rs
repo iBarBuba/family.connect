@@ -3,13 +3,15 @@
 //! the members of the owner's other family and invites one; a join request is approved; a member's
 //! birthday is drawn in the roster; a member is removed (asked first); a group is created from the
 //! New Group dialog and its Group Info drawn; the dialog follows a switch to another family; and
-//! the account leaves that family (Leave's question, the fresh read). Screenshots: light, dark,
-//! narrow.
+//! the account leaves that family (Leave's question, the fresh read); and the family's own assistant
+//! — the owner's instructions saved, the facts' switch and who may add, a fact added, one removed
+//! (asked first), and a message's words cut to a fact. Screenshots: light, dark, narrow, facts.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use fc_core::protocol::{ReportDto, UserDto};
+use fc_core::protocol::{AssistantDto, AssistantFactDto, ReportDto, UserDto};
 use fc_core::text::string_catalog::StringCatalog;
 
 use super::Harness;
@@ -478,6 +480,8 @@ pub async fn run(h: &Harness) {
         main.page() == GatePage::Chats,
         format!("{:?}", main.page()),
     );
+    facts(h, &main, &connection, own, gina).await;
+
     let unhandled = fake.unhandled();
     h.check(
         "fake_server_knew_every_request",
@@ -486,4 +490,290 @@ pub async fn run(h: &Harness) {
     );
     // The pack was this group's: the groups after it meet a server that keeps none.
     fake.state().pack_limits = None;
+}
+
+/// The family's own assistant, as the owner of `own` sees it — on a server that offers both the
+/// instructions and the facts, with one fact Gina added.
+async fn facts(
+    h: &Harness,
+    main: &Rc<crate::windows::main_window::MainWindow>,
+    connection: &Rc<crate::shell::Connection>,
+    own: i64,
+    gina: i64,
+) {
+    let say = Rc::clone(&h.shell().say);
+    {
+        let world = world();
+        let mut world = world.borrow_mut();
+        world.assistant = Some(AssistantDto {
+            user_id: 999_999,
+            display_name: "Assistant".into(),
+            mention: "@ai".into(),
+            instructions: true,
+            facts: true,
+            ..AssistantDto::default()
+        });
+        let id = world.next_id();
+        world.facts.push((
+            own,
+            AssistantFactDto {
+                id,
+                text: "Gina is allergic to peanuts.".into(),
+                added_by: gina,
+                created_at: Some("2026-12-11T09:30:00Z".into()),
+            },
+        ));
+    }
+    let _ = connection.session.refresh_family().await;
+    family::open();
+    let drawn = h
+        .wait_until(WAIT, || {
+            family::current().is_some_and(|open| {
+                find::<adw::ActionRow>(&open.dialog, |row| {
+                    row.has_css_class("fc-fact") && row.title() == "Gina is allergic to peanuts."
+                })
+                .is_some()
+            })
+        })
+        .await;
+    let Some(open) = family::current() else {
+        h.check("facts_drawn", false, "no Family dialog");
+        return;
+    };
+    let gina_row = find::<adw::ActionRow>(&open.dialog, |row| row.has_css_class("fc-fact"));
+    let byline = gina_row
+        .as_ref()
+        .and_then(|row| row.subtitle())
+        .map(|subtitle| subtitle.to_string());
+    let off_note = find::<gtk::Label>(&open.dialog, |label| label.has_css_class("fc-facts-off"))
+        .is_some_and(|label| label.is_visible());
+    let has = |class: &str| {
+        descendants(&open.dialog)
+            .iter()
+            .any(|widget| widget.has_css_class(class))
+    };
+    h.check(
+        "facts_drawn",
+        drawn
+            && byline
+                .as_deref()
+                .is_some_and(|b| b.starts_with("Added by Gina · "))
+            && off_note
+            && has("fc-instructions")
+            && has("fc-add-fact")
+            && has("fc-remove-all-facts"),
+        format!("list {drawn}, byline {byline:?}, off note {off_note}"),
+    );
+
+    // ---- the owner's instructions: typed, counted, saved whole --------------------------------------
+    let field =
+        find::<adw::PreferencesGroup>(&open.dialog, |group| group.has_css_class("fc-instructions"))
+            .and_then(|group| find::<gtk::TextView>(&group, |_| true));
+    if let Some(field) = &field {
+        field.buffer().set_text("  Answer briefly, in English.\n");
+    }
+    h.sleep(Duration::from_millis(200)).await;
+    let counted = find::<gtk::Label>(&open.dialog, |label| label.text() == "27 / 2000").is_some();
+    if let Some(save) =
+        find::<gtk::Button>(&open.dialog, |b| b.has_css_class("fc-save-instructions"))
+    {
+        save.emit_clicked();
+    }
+    let saved = h
+        .wait_until(WAIT, || {
+            world().borrow().instructions.get(&own).map(String::as_str)
+                == Some("Answer briefly, in English.")
+        })
+        .await;
+    h.check(
+        "instructions_saved",
+        field.is_some() && counted && saved,
+        format!(
+            "field {}, counter {counted}, saved {saved}",
+            field.is_some()
+        ),
+    );
+
+    // ---- the facts' switch and who may add ----------------------------------------------------------------
+    // Each control holds still while a change is on its way: wait for it to be free.
+    let switch = || {
+        find::<adw::SwitchRow>(&open.dialog, |row| {
+            row.title() == say.get("Use the family's facts") && row.is_sensitive()
+        })
+    };
+    let _ = h.wait_until(WAIT, || switch().is_some()).await;
+    if let Some(switch) = switch() {
+        switch.set_active(true);
+    }
+    let on = h
+        .wait_until(WAIT, || world().borrow().facts_on.get(&own) == Some(&true))
+        .await;
+    let who = || {
+        find::<adw::ComboRow>(&open.dialog, |row| {
+            row.title() == say.get("Who can add facts") && row.is_sensitive()
+        })
+    };
+    let _ = h.wait_until(WAIT, || who().is_some()).await;
+    if let Some(who) = who() {
+        who.set_selected(1);
+    }
+    let members = h
+        .wait_until(WAIT, || {
+            world().borrow().editors.get(&own).map(String::as_str) == Some("members")
+        })
+        .await;
+    let note_gone = h
+        .wait_until(WAIT, || {
+            find::<gtk::Label>(&open.dialog, |label| label.has_css_class("fc-facts-off")).is_none()
+        })
+        .await;
+    h.check(
+        "facts_settings",
+        on && members && note_gone,
+        format!("switched on {on}, every member {members}, the off note gone {note_gone}"),
+    );
+
+    // ---- Add a fact ---------------------------------------------------------------------------------------------
+    if let Some(add) = find::<gtk::Button>(&open.dialog, |b| b.has_css_class("fc-add-fact")) {
+        add.emit_clicked();
+    }
+    let adding = h
+        .wait_until(Duration::from_secs(5), || {
+            main.window()
+                .visible_dialog()
+                .is_some_and(|dialog| dialog.has_css_class("fc-add-fact-dialog"))
+        })
+        .await;
+    let dialog = main.window().visible_dialog();
+    let add_button = dialog.as_ref().and_then(|dialog| button(dialog, "Add"));
+    let empty_refused = add_button.as_ref().is_some_and(|b| !b.is_sensitive());
+    if let Some(text) = dialog
+        .as_ref()
+        .and_then(|dialog| find::<gtk::TextView>(dialog, |_| true))
+    {
+        text.buffer().set_text("The gate code is 4711.");
+    }
+    h.sleep(Duration::from_millis(200)).await;
+    h.screenshot("add-fact").await;
+    if let Some(add) = &add_button {
+        add.emit_clicked();
+    }
+    let added = h
+        .wait_until(WAIT, || {
+            world()
+                .borrow()
+                .facts
+                .iter()
+                .any(|(f, fact)| *f == own && fact.text == "The gate code is 4711.")
+                && find::<adw::ActionRow>(&open.dialog, |row| {
+                    row.has_css_class("fc-fact") && row.title() == "The gate code is 4711."
+                })
+                .is_some()
+                && !main
+                    .window()
+                    .visible_dialog()
+                    .is_some_and(|dialog| dialog.has_css_class("fc-add-fact-dialog"))
+        })
+        .await;
+    h.check(
+        "fact_added",
+        adding && empty_refused && added,
+        format!("dialog {adding}, Add held while empty {empty_refused}, added and listed {added}"),
+    );
+    h.sleep(Duration::from_millis(400)).await;
+    // The dialog's own scroller, moved so a group stands at the top: the owner's two groups, then
+    // the family's facts.
+    let scroll_to = |class: &str| {
+        let scroller = find::<gtk::ScrolledWindow>(&open.dialog, |_| true);
+        let group = find::<adw::PreferencesGroup>(&open.dialog, |g| g.has_css_class(class));
+        if let (Some(scroller), Some(group)) = (scroller, group) {
+            let adjustment = scroller.vadjustment();
+            if let Some(point) =
+                group.compute_point(&scroller, &gtk::graphene::Point::new(0.0, 0.0))
+            {
+                adjustment.set_value(f64::from(point.y()) + adjustment.value() - 12.0);
+            }
+        }
+    };
+    scroll_to("fc-instructions");
+    h.sleep(Duration::from_millis(200)).await;
+    h.screenshot("assistant-settings").await;
+    scroll_to("fc-family-facts");
+    h.sleep(Duration::from_millis(200)).await;
+    h.screenshot("facts").await;
+
+    // ---- remove Gina's (asked first) ----------------------------------------------------------------------
+    if let Some(remove) = find::<adw::ActionRow>(&open.dialog, |row| {
+        row.has_css_class("fc-fact") && row.title() == "Gina is allergic to peanuts."
+    })
+    .and_then(|row| find::<gtk::Button>(&row, |_| true))
+    {
+        remove.emit_clicked();
+    }
+    h.sleep(Duration::from_millis(300)).await;
+    let alert = main
+        .window()
+        .visible_dialog()
+        .and_downcast::<adw::AlertDialog>();
+    let question = alert
+        .as_ref()
+        .and_then(|a| a.heading())
+        .map(|t| t.to_string());
+    if let Some(alert) = &alert {
+        alert.emit_by_name::<()>("response", &[&crate::settings::ui::CONFIRM]);
+        alert.close();
+    }
+    let removed = h
+        .wait_until(WAIT, || {
+            !world()
+                .borrow()
+                .facts
+                .iter()
+                .any(|(_, fact)| fact.text == "Gina is allergic to peanuts.")
+                && find::<adw::ActionRow>(&open.dialog, |row| {
+                    row.title() == "Gina is allergic to peanuts."
+                })
+                .is_none()
+        })
+        .await;
+    h.check(
+        "fact_removed",
+        question.as_deref() == Some("Remove this fact?") && removed,
+        format!("asked {question:?}, removed {removed}"),
+    );
+
+    // ---- a message's words, cut at 500 and said so ----------------------------------------------------------
+    let long = format!("{} and more", "a".repeat(495));
+    crate::family::facts::add(&open.dialog, connection, fc_text::facts::prefill(&long));
+    h.sleep(Duration::from_millis(400)).await;
+    let cut = main
+        .window()
+        .visible_dialog()
+        .filter(|d| d.has_css_class("fc-add-fact-dialog"));
+    let kept = cut
+        .as_ref()
+        .and_then(|dialog| find::<gtk::TextView>(dialog, |_| true))
+        .map(|view| crate::family::facts::buffer_text(&view));
+    let said = cut.as_ref().is_some_and(|dialog| {
+        find::<gtk::Label>(dialog, |label| {
+            label.text() == "The message was cut to 500 characters, the most one fact can hold."
+        })
+        .is_some()
+    });
+    h.check(
+        "message_words_cut",
+        kept.as_deref()
+            .is_some_and(|text| text.chars().count() <= 500 && text.starts_with("aaa"))
+            && said,
+        format!(
+            "kept {:?} characters, said {said}",
+            kept.map(|t| t.chars().count())
+        ),
+    );
+    if let Some(dialog) = cut {
+        dialog.close();
+    }
+    open.dialog.close();
+    world().borrow_mut().assistant = None;
+    let _ = connection.session.refresh_family().await;
 }

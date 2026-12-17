@@ -1971,6 +1971,8 @@ mod tests {
                     transcribe_max_bytes: None,
                     lookups: Vec::new(),
                     greeting_weather: false,
+                    instructions: false,
+                    facts: false,
                 }),
                 agreed_to_assistant: false,
                 on_review_consent: {
@@ -2174,6 +2176,8 @@ mod tests {
                     transcribe_max_bytes: None,
                     lookups: Vec::new(),
                     greeting_weather: false,
+                    instructions: false,
+                    facts: false,
                     images,
                     processor: Some("Microsoft — Azure OpenAI".into()),
                 }),
@@ -3387,6 +3391,8 @@ mod tests {
             transcribe_max_bytes: None,
             lookups: Vec::new(),
             greeting_weather: false,
+            instructions: false,
+            facts: false,
             images: true,
             processor: Some("Microsoft — Azure OpenAI".into()),
         });
@@ -3558,6 +3564,8 @@ mod tests {
             transcribe_max_bytes: None,
             lookups: Vec::new(),
             greeting_weather: false,
+            instructions: false,
+            facts: false,
             draw: Some("/draw".into()),
             vision: false,
             images: false,
@@ -3705,6 +3713,8 @@ mod tests {
             transcribe_max_bytes: None,
             lookups: Vec::new(),
             greeting_weather: false,
+            instructions: false,
+            facts: false,
         });
         props.agreed_to_assistant = false;
         props.replying = Some(Replying {

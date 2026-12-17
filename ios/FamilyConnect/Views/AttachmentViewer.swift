@@ -42,12 +42,20 @@ struct AttachmentViewer: View {
     /// What to page through, and where to start. A lone photo is an album
     /// of one: no label, nowhere to page.
     let album: AttachmentAlbum
-    /// Fetches the bytes and opens the share sheet for the page that is
-    /// up. Owned by the thread, which already has the coordinator and the
-    /// sheet state.
-    var onShare: (AttachmentDTO) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(ChatSyncCoordinator.self) private var coordinator
+    @Environment(\.openURL) private var openURL
+
+    /// What a save or a share from here is doing, in the capsule at the
+    /// bottom (#138). nil = nothing to say.
+    @State private var status: Status?
+    /// The page's file on its way to the share sheet or "Save to Files".
+    /// Both are presented FROM the viewer, so it stays open behind them —
+    /// it used to close first, and a thread's viewer had no sheet to hand
+    /// the file to at all, so its Share button only closed it.
+    @State private var sharing: ExportedFile?
+    @State private var exporting: ExportedFile?
 
     /// The page the scroll view has settled on, by attachment id — what
     /// the label, Share and the video players read.
@@ -56,10 +64,22 @@ struct AttachmentViewer: View {
     /// so a pan pans; the moment the photo is back at 1x it pages again.
     @State private var isZoomed = false
 
-    init(album: AttachmentAlbum, onShare: @escaping (AttachmentDTO) -> Void = { _ in }) {
+    init(album: AttachmentAlbum) {
         self.album = album
-        self.onShare = onShare
         _position = State(initialValue: album.current.id)
+    }
+
+    /// What the capsule says.
+    private enum Status: Equatable {
+        case working(String)
+        case outcome(AttachmentExport.Outcome)
+        /// The bytes for a share could not be fetched.
+        case shareFailed
+    }
+
+    private struct ExportedFile: Identifiable {
+        let id = UUID()
+        let url: URL
     }
 
     private var current: AttachmentDTO {
@@ -132,24 +152,155 @@ struct AttachmentViewer: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            // Share is also how this gets saved: the sheet's own "Save
-            // Image" / "Save Video" put it in the library.
-            Button {
-                let item = current
-                dismiss()
-                onShare(item)
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .background(.black.opacity(0.45), in: Circle())
-                    .contentShape(Circle().inset(by: -6))
+            HStack(spacing: 12) {
+                // Save (#138): Photos where Photos takes it, Files always.
+                Menu {
+                    if AttachmentSaving.offersPhotos(current) {
+                        Button("Save to Photos", systemImage: "photo.badge.arrow.down") {
+                            save(current, to: .photos)
+                        }
+                    }
+                    Button("Save to Files", systemImage: "folder") {
+                        save(current, to: .files)
+                    }
+                } label: {
+                    circle("square.and.arrow.down")
+                }
+                .accessibilityLabel("Save")
+                Button {
+                    share(current)
+                } label: {
+                    circle("square.and.arrow.up")
+                }
+                .accessibilityLabel("Share")
             }
             .padding(16)
-            .accessibilityLabel("Share")
+            .disabled(isBusy)
+        }
+        .overlay(alignment: .bottom) {
+            if let status {
+                statusCapsule(status)
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+            }
+        }
+        .sheet(item: $sharing) { file in
+            ShareSheet(items: [file.url])
+        }
+        .sheet(item: $exporting) { file in
+            FileExportPicker(url: file.url, onExported: { finish(.savedToFiles) })
+                .ignoresSafeArea()
         }
         .statusBarHidden()
+    }
+
+    /// One of the top-right buttons' white-on-dark circle.
+    private func circle(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(10)
+            .background(.black.opacity(0.45), in: Circle())
+            .contentShape(Circle().inset(by: -6))
+    }
+
+    // MARK: - Saving and sharing (#138)
+
+    private var isBusy: Bool {
+        if case .working = status { return true }
+        return false
+    }
+
+    /// What the page's file is saved and shared as.
+    private func fileName(for item: AttachmentDTO) -> String {
+        AttachmentSaving.fileName(for: item, in: album.items, sentAt: album.sentAt ?? .now)
+    }
+
+    /// The page's file, downloaded if it has to be, under its saved name.
+    private func fileURL(for item: AttachmentDTO) async -> URL? {
+        await coordinator.localFileURL(for: item, named: fileName(for: item))
+    }
+
+    private func save(_ item: AttachmentDTO, to destination: AttachmentSaving.Destination) {
+        Task {
+            status = .working(
+                destination == .photos ? String(localized: "Saving…") : String(localized: "Preparing…"))
+            guard let url = await fileURL(for: item) else {
+                finish(.notDownloaded)
+                return
+            }
+            switch destination {
+            case .photos:
+                finish(await AttachmentExport.saveToPhotos(fileAt: url, attachment: item))
+            case .files:
+                status = nil
+                exporting = ExportedFile(url: url)
+            }
+        }
+    }
+
+    private func share(_ item: AttachmentDTO) {
+        Task {
+            status = .working(String(localized: "Preparing…"))
+            guard let url = await fileURL(for: item) else {
+                withAnimation { status = .shareFailed }
+                return
+            }
+            status = nil
+            sharing = ExportedFile(url: url)
+        }
+    }
+
+    /// Say how a save went; a success goes by itself after a moment.
+    private func finish(_ outcome: AttachmentExport.Outcome) {
+        let shown = Status.outcome(outcome)
+        withAnimation { status = shown }
+        guard outcome.succeeded else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if status == shown { withAnimation { status = nil } }
+        }
+    }
+
+    private var dismissButton: some View {
+        Button {
+            withAnimation { status = nil }
+        } label: {
+            Image(systemName: "xmark")
+        }
+        .accessibilityLabel("Dismiss")
+    }
+
+    private func statusCapsule(_ status: Status) -> some View {
+        HStack(spacing: 8) {
+            switch status {
+            case .working(let label):
+                ProgressView()
+                    .tint(.white)
+                    .controlSize(.small)
+                Text(label)
+            case .outcome(let outcome):
+                Image(systemName: outcome.succeeded ? "checkmark.circle" : "exclamationmark.circle")
+                Text(outcome.message)
+                    .multilineTextAlignment(.leading)
+                if outcome == .photosDenied,
+                   let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Open Settings") { openURL(settings) }
+                        .fontWeight(.semibold)
+                }
+                if !outcome.succeeded { dismissButton }
+            case .shareFailed:
+                Image(systemName: "exclamationmark.circle")
+                Text("Couldn't download that to share.")
+                dismissButton
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.black.opacity(0.7), in: Capsule())
+        .padding(.horizontal, 16)
     }
 
     @ViewBuilder

@@ -22,7 +22,7 @@ struct SessionLogicTests {
     private static let user = UserDTO(id: 7, username: "anna", displayName: "Anna", createdAt: nil)
     private static let family = FamilyDTO(
         id: 3, name: "The Smiths", joinPolicy: "open", createdAt: nil, inviteCode: nil,
-        aiVision: false, aiHistoryPhotos: false, aiGreeting: false, aiFaces: false, aiTranscripts: false, aiLookups: false, greetingPlaces: [],
+        aiVision: false, aiHistoryPhotos: false, aiGreeting: false, aiFaces: false, aiTranscripts: false, aiLookups: false, greetingPlaces: [], aiInstructions: "", aiFacts: false, aiFactsEditors: "owner",
         maxMembers: nil, plan: nil, memberCeiling: nil, deleteAt: nil)
     private static let pending = PendingJoinRequestDTO(familyID: 3, familyName: "The Smiths", createdAt: nil)
 
@@ -107,7 +107,7 @@ struct AppSessionTransitionTests {
     private static let user = UserDTO(id: 7, username: "anna", displayName: "Anna", createdAt: nil)
     private static let family = FamilyDTO(
         id: 3, name: "The Smiths", joinPolicy: "open", createdAt: nil, inviteCode: nil,
-        aiVision: false, aiHistoryPhotos: false, aiGreeting: false, aiFaces: false, aiTranscripts: false, aiLookups: false, greetingPlaces: [],
+        aiVision: false, aiHistoryPhotos: false, aiGreeting: false, aiFaces: false, aiTranscripts: false, aiLookups: false, greetingPlaces: [], aiInstructions: "", aiFacts: false, aiFactsEditors: "owner",
         maxMembers: nil, plan: nil, memberCeiling: nil, deleteAt: nil)
 
     /// Spy-instrumented session against a never-hit API client.
@@ -371,6 +371,28 @@ struct AppSessionTransitionTests {
         session.handleUnauthorized()
         #expect(ReactionRecents().choices(for: account).isEmpty)
         #expect(ReactionRecents().choices(for: other).isEmpty)
+    }
+
+    @Test("Reaction usage survives leaving a family and is cleared at sign-out")
+    func reactionUsageClearedAtSignOut() throws {
+        resetGlobals()
+        defer { resetGlobals() }
+        let server = try #require(URL(string: "https://family.example"))
+        AppSettings.serverURL = server
+        let (session, _) = makeSession()
+        session.apply(me: MeResponse(user: Self.user, family: Self.family, role: "member", pendingJoinRequest: nil))
+        let account = try #require(ReactionRecents.Account.current)
+        let other = ReactionRecents.Account(server: server, userID: account.userID + 1)
+        ReactionUsage().record("🔥", for: account)
+        ReactionUsage().record("🚀", for: other)
+
+        session.apply(me: MeResponse(user: Self.user, family: nil, role: nil, pendingJoinRequest: nil))
+        #expect(ReactionUsage().quickExtras(for: account) == ["🔥"])
+        #expect(ReactionUsage().quickExtras(for: other) == ["🚀"])
+
+        session.handleUnauthorized()
+        #expect(ReactionUsage().entries(for: account).isEmpty)
+        #expect(ReactionUsage().entries(for: other).isEmpty)
     }
 
     @Test("handleUnauthorized: token gone, server kept, chat data purged, → needsAuth")

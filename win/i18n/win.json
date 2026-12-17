@@ -277,6 +277,16 @@
       "sr-Latn": "Beleška nije mogla da se pomeri.",
       "zh-Hans": "无法移动便签。"
     },
+    "Couldn't open that file.": {
+      "de": "Diese Datei konnte nicht geöffnet werden.",
+      "es": "No se pudo abrir ese archivo.",
+      "fr": "Impossible d’ouvrir ce fichier.",
+      "ja": "このファイルを開けませんでした。",
+      "ru": "Не удалось открыть этот файл.",
+      "sr": "Та датотека није отворена.",
+      "sr-Latn": "Ta datoteka nije otvorena.",
+      "zh-Hans": "无法打开该文件。"
+    },
     "Couldn't send your answer.": {
       "de": "Deine Antwort konnte nicht gesendet werden.",
       "es": "No se pudo enviar tu respuesta.",
@@ -497,6 +507,16 @@
       "sr-Latn": "Otvori Family Connect",
       "zh-Hans": "打开 Family Connect"
     },
+    "Open file": {
+      "de": "Datei öffnen",
+      "es": "Abrir archivo",
+      "fr": "Ouvrir le fichier",
+      "ja": "ファイルを開く",
+      "ru": "Открыть файл",
+      "sr": "Отвори датотеку",
+      "sr-Latn": "Otvori datoteku",
+      "zh-Hans": "打开文件"
+    },
     "Opens the message this answers": {
       "de": "Öffnet die Nachricht, auf die geantwortet wird",
       "es": "Abre el mensaje al que responde",
@@ -597,6 +617,26 @@
       "sr-Latn": "Bezbednost za %@",
       "zh-Hans": "%@ 的安全"
     },
+    "Save as…": {
+      "de": "Speichern unter …",
+      "es": "Guardar como…",
+      "fr": "Enregistrer sous…",
+      "ja": "名前を付けて保存…",
+      "ru": "Сохранить как…",
+      "sr": "Сачувај као…",
+      "sr-Latn": "Sačuvaj kao…",
+      "zh-Hans": "另存为…"
+    },
+    "Saved": {
+      "de": "Gesichert",
+      "es": "Guardado",
+      "fr": "Enregistré",
+      "ja": "保存しました",
+      "ru": "Сохранено",
+      "sr": "Сачувано",
+      "sr-Latn": "Sačuvano",
+      "zh-Hans": "已保存"
+    },
     "Search emoji": {
       "de": "Emoji suchen",
       "es": "Buscar emoji",
@@ -616,6 +656,16 @@
       "sr": "Резултати претраге",
       "sr-Latn": "Rezultati pretrage",
       "zh-Hans": "搜索结果"
+    },
+    "Show in folder": {
+      "de": "Im Ordner anzeigen",
+      "es": "Mostrar en la carpeta",
+      "fr": "Afficher dans le dossier",
+      "ja": "フォルダーに表示",
+      "ru": "Показать в папке",
+      "sr": "Прикажи у фасцикли",
+      "sr-Latn": "Prikaži u fascikli",
+      "zh-Hans": "在文件夹中显示"
     },
     "Shows a map on a shared location. Drawing one asks OpenStreetMap for the map around that place, so OpenStreetMap sees a request from this device. With maps off, a shared location still shows its pin and opens in a map when you click it.": {
       "de": "Zeigt bei einem geteilten Standort eine Karte. Dafür wird OpenStreetMap nach der Karte rund um diesen Ort gefragt, daher sieht OpenStreetMap eine Anfrage von diesem Gerät. Ohne Karten zeigt ein geteilter Standort weiterhin seine Markierung und öffnet sich beim Klicken in einer Karte.",

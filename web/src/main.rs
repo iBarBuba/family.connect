@@ -34,6 +34,7 @@ mod pack;
 mod prep;
 mod recorder;
 mod round_video;
+mod saving;
 mod session;
 mod socket;
 mod staged;
@@ -490,7 +491,9 @@ fn app() -> Html {
             <Viewer
                 items={viewing.items}
                 index={viewing.index}
+                sent_at={viewing.sent_at}
                 on_step={on_action.reform(Action::StepViewer)}
+                on_notice={on_action.reform(Action::Fail)}
                 on_close={on_action.reform(|_: ()| Action::CloseViewer)}
             />
         }
@@ -583,6 +586,8 @@ fn app() -> Html {
                 invitable={store.invitable()}
                 other_families={store.families.len() > 1}
                 sent_invitations={store.sent_invitations.clone()}
+                names={store.names.clone()}
+                agreed_to_assistant={store.assistant_consent_at().is_some()}
                 on_action={on_action.clone()}
                 on_close={close_panel.clone()}
             />
@@ -748,6 +753,11 @@ fn app() -> Html {
                         support_contact={store.support_contact.clone()}
                         stickers={(store.pack.is_offered() && store.family.is_some()).then(|| store.pack.panel())}
                         agreed_to_assistant={store.assistant_consent_at().is_some()}
+                        may_add_fact={fc_text::facts::may_add(
+                            store.assistant.as_ref().is_some_and(|assistant| assistant.facts),
+                            store.account.as_ref().is_some_and(|account| account.is_owner()),
+                            store.family.as_ref().map_or(fc_text::facts::OWNER_ONLY, |family| family.ai_facts_editors.as_str()),
+                        )}
                         transcripts={store.transcripts.clone()}
                         on_action={on_action.clone()}
                         now_ms={now_minute as f64 * 60_000.0}

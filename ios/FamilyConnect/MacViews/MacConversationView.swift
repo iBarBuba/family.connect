@@ -182,6 +182,8 @@ struct MacConversationView: View {
     @State private var afterAssistantConsent: (() -> Void)?
     /// Owned by the window rather than by a row, which scrolls away.
     @State private var reportTarget: ReportTarget?
+    /// A message's words on their way to the family's facts (#167).
+    @State private var addingFact: FamilyFactDraft?
     /// The assistant reply being reported, if any — its own target, because
     /// it goes to its own endpoint and its own reader (docs/protocol.md,
     /// "Reporting the assistant").
@@ -196,19 +198,23 @@ struct MacConversationView: View {
 
     /// What the composer is saying above the field.
     ///
-    /// Two cases, because they are two different things to look at and two
+    /// Three cases, because they are different things to look at and
     /// different things to do about them: progress goes away by itself when
-    /// the work finishes, and a failure does not go away at all until
-    /// somebody is done reading it.
+    /// the work finishes, a failure does not go away at all until somebody
+    /// is done reading it, and a save (#183) says so for a few seconds with
+    /// the way to the file.
     enum Notice: Equatable {
         /// Something is running. Cleared by whatever is running.
         case busy(String)
         /// Something went wrong, and it is on screen until dismissed.
         case failed(String)
+        /// An attachment was saved here: "Saved", with Show in Finder.
+        case saved(URL)
 
         var text: String {
             switch self {
             case .busy(let text), .failed(let text): return text
+            case .saved: return String(localized: "Saved")
             }
         }
 
@@ -492,6 +498,17 @@ struct MacConversationView: View {
             liveFamilyMembers: members.filter { !$0.hasLeft && !$0.accountDeleted }.count)
     }
 
+    /// "Add to Family Facts" on this message (#167): the phone's rule
+    /// (`FamilyFacts.offers`), for somebody who may add a fact in this
+    /// family — words, never a recording or a call record's placeholder.
+    private func offersAddFact(_ message: MessageSnapshot) -> Bool {
+        FamilyFacts.offers(
+            message,
+            serverFacts: AppSettings.assistantFacts,
+            isOwner: session.isOwner,
+            editors: session.family?.aiFactsEditors ?? "owner")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             thread
@@ -562,6 +579,9 @@ struct MacConversationView: View {
                     }
                 },
                 onCancel: { assistantReportTarget = nil })
+        }
+        .sheet(item: $addingFact) { draft in
+            FamilyFactAddSheet(draft: draft)
         }
         .sheet(item: $reportTarget) { target in
             ReportSheet(
@@ -1018,7 +1038,9 @@ struct MacConversationView: View {
                                         NowPlaying.shared.pauseAll()
                                         openWindow(
                                             id: MacWindow.attachment,
-                                            value: AttachmentAlbum(items: [attachment], index: 0))
+                                            value: AttachmentAlbum(
+                                                items: [attachment], index: 0,
+                                                sentAt: row.message.createdAt))
                                     } else if MessagePresentation.isSticker(row.message) {
                                         // Shown larger on a small sheet of
                                         // its own, not in the photo
@@ -1038,8 +1060,13 @@ struct MacConversationView: View {
                                         let index = media.firstIndex { $0.id == attachment.id } ?? 0
                                         openWindow(
                                             id: MacWindow.attachment,
-                                            value: AttachmentAlbum(items: media, index: index))
+                                            value: AttachmentAlbum(
+                                                items: media, index: index,
+                                                sentAt: row.message.createdAt))
                                     }
+                                },
+                                onAttachmentAction: { attachment, action in
+                                    perform(action, on: attachment, of: row.message)
                                 },
                                 onAttachmentDragFailed: {
                                     // The same strip a failed drop, a
@@ -1058,7 +1085,10 @@ struct MacConversationView: View {
                                         String(localized: "The file could not be downloaded."))
                                 },
                                 memberCount: familyMemberCount,
-                                onCallBack: canCall ? { startCall() } : nil)
+                                onCallBack: canCall ? { startCall() } : nil,
+                                onAddFact: offersAddFact(row.message)
+                                    ? { addingFact = FamilyFactDraft(message: row.message.body) }
+                                    : nil)
                                 .id(row.message.localID)
                                 // A jumped-to row is briefly tinted, so
                                 // the eye lands on the right one — the
@@ -1701,7 +1731,15 @@ struct MacConversationView: View {
             // Phase 0's recording strip stood here, above the row, with a
             // Stop that was the window's default button. The recording row
             // is IN the row now (MacVoiceRecordingRow, #79 S2.4, S8.3).
-            if let mediaNotice {
+            if case .saved(let url) = mediaNotice {
+                MacSavedNotice(url: url)
+                    // A few seconds, long enough to reach Show in Finder —
+                    // and only if nothing has replaced it meanwhile.
+                    .task(id: url) {
+                        try? await Task.sleep(for: .seconds(8))
+                        if mediaNotice == .saved(url) { mediaNotice = nil }
+                    }
+            } else if let mediaNotice {
                 HStack(spacing: 6) {
                     if mediaNotice.isFailure {
                         Image(systemName: "exclamationmark.circle")
@@ -2614,13 +2652,45 @@ struct MacConversationView: View {
         draft = target.original
     }
 
-    /// A file has nothing to view: hand it to whatever opens it.
+    /// A file has nothing to view: hand it to whatever opens it — and say
+    /// so when that fails, which it used to do in silence (#183).
     private func openFile(_ attachment: AttachmentDTO) {
+        run(.open, on: attachment, named: attachment.name ?? "")
+    }
+
+    /// Save… or Share… from a message's menu (#183), under the name the
+    /// shared rule gives (#138): its kind and when the message was sent.
+    private func perform(
+        _ action: MacAttachmentExport.Action, on attachment: AttachmentDTO,
+        of message: MessageSnapshot
+    ) {
+        run(action, on: attachment, named: AttachmentSaving.fileName(
+            for: attachment, in: message.attachments, sentAt: message.createdAt))
+    }
+
+    /// One attachment door, said in the strip: "Preparing…" while the bytes
+    /// come, then "Saved" or what went wrong. The end of the download clears
+    /// "Preparing…" by the preparations' own rule — not while a dropped clip
+    /// is still being encoded, whose Cancel lives on that line.
+    private func run(
+        _ action: MacAttachmentExport.Action, on attachment: AttachmentDTO, named name: String
+    ) {
+        let anchor = MacAttachmentExport.Anchor.here()
         Task {
-            mediaNotice = .busy(String(localized: "Preparing…"))
-            defer { mediaNotice = nil }
-            guard let url = await coordinator.localFileURL(for: attachment) else { return }
-            NSWorkspace.shared.open(url)
+            let outcome = await MacAttachmentExport.perform(
+                action, on: attachment, named: name, from: anchor, coordinator: coordinator,
+                busy: { working in
+                    if working {
+                        mediaNotice = Self.preparingNotice
+                    } else if preparations.isEmpty, mediaNotice == Self.preparingNotice {
+                        mediaNotice = nil
+                    }
+                })
+            switch outcome {
+            case .saved(let url): mediaNotice = .saved(url)
+            case .failed(let reason): mediaNotice = .failed(reason)
+            case .cancelled, .handedOver: break
+            }
         }
     }
 

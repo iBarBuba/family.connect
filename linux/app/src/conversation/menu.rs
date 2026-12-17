@@ -8,8 +8,8 @@
 //! thread dialog uses the same menu under its own prefix
 //! (`thread.`), so its rows act on the thread.
 //!
-//! [`install`] registers the twelve `win.message-*` actions on a window (or the thread's action
-//! group), each handed to whatever [`MessageActions`] the window shows now.
+//! [`install`] registers the `win.message-*` actions on a window (or the thread's action group),
+//! each handed to whatever [`MessageActions`] the window shows now.
 
 use std::rc::Rc;
 
@@ -28,9 +28,14 @@ pub trait MessageActions {
     fn react(&self, message_id: i64, emoji: &str);
     fn show_text(&self, message_id: i64);
     fn playback_speed(&self, message_id: i64);
-    fn save(&self, message_id: i64);
+    /// Save… one of the message's attachments (#186).
+    fn save(&self, message_id: i64, attachment_id: i64);
+    /// Open file: one of the message's files, in its app (#186).
+    fn open_file(&self, message_id: i64, attachment_id: i64);
     fn open_full_screen(&self, message_id: i64);
     fn copy(&self, message_id: i64);
+    /// "Add to Family Facts": the Add dialog, the message's words in it (`family::facts::add`).
+    fn add_to_facts(&self, message_id: i64);
     fn view_thread(&self, message_id: i64);
     fn edit(&self, message_id: i64);
     /// A pending send's token (negative): discard it. The protocol deletes no message.
@@ -66,6 +71,17 @@ fn dispatch(spec: ActionSpec, surface: &dyn MessageActions, parameter: Option<&g
         }
         return;
     }
+    // The attachment doors name WHICH of the message's attachments (#186).
+    if spec == actions::MESSAGE_SAVE || spec == actions::MESSAGE_OPEN_FILE {
+        if let Some((id, attachment)) = parameter.and_then(|p| p.get::<(i64, i64)>()) {
+            if spec == actions::MESSAGE_SAVE {
+                surface.save(id, attachment);
+            } else {
+                surface.open_file(id, attachment);
+            }
+        }
+        return;
+    }
     let Some(id) = parameter.and_then(|p| p.get::<i64>()) else {
         return;
     };
@@ -73,9 +89,9 @@ fn dispatch(spec: ActionSpec, surface: &dyn MessageActions, parameter: Option<&g
         n if n == actions::MESSAGE_REPLY.name => surface.reply(id),
         n if n == actions::MESSAGE_SHOW_TEXT.name => surface.show_text(id),
         n if n == actions::MESSAGE_PLAYBACK_SPEED.name => surface.playback_speed(id),
-        n if n == actions::MESSAGE_SAVE.name => surface.save(id),
         n if n == actions::MESSAGE_OPEN_FULL_SCREEN.name => surface.open_full_screen(id),
         n if n == actions::MESSAGE_COPY.name => surface.copy(id),
+        n if n == actions::MESSAGE_ADD_TO_FACTS.name => surface.add_to_facts(id),
         n if n == actions::MESSAGE_VIEW_THREAD.name => surface.view_thread(id),
         n if n == actions::MESSAGE_EDIT.name => surface.edit(id),
         n if n == actions::MESSAGE_DELETE.name => surface.delete(id),
@@ -104,10 +120,49 @@ pub struct MenuFacts {
     pub in_thread: bool,
     /// "Show text", "Hide text" or neither, for a recording.
     pub text_item: message_menu::TextItem,
+    /// The reader may add one of the family's facts (`fc_text::facts::may_add`).
+    pub may_add_fact: bool,
     pub my_reaction: Option<String>,
     /// Drawn as "Hidden — blocked member" (from a blocked sender, not revealed here): Safety only.
     pub hidden: bool,
     pub safety: Safety,
+}
+
+/// An attachment door (Save…, Open file) for `choices` of message `id`: one item for one, a submenu
+/// of them — a file by its own name, anything else by its numbered kind — for several (#186).
+fn attachment_item(
+    menu: &gio::Menu,
+    label: &str,
+    prefix: &str,
+    spec: ActionSpec,
+    id: i64,
+    choices: &[fc_logic::attachment_files::AttachmentChoice],
+) {
+    let target = |attachment: i64| {
+        let entry = gio::MenuItem::new(None, None);
+        entry.set_action_and_target_value(
+            Some(&format!("{prefix}.{}", spec.name)),
+            Some(&(id, attachment).to_variant()),
+        );
+        entry
+    };
+    match choices {
+        [] => {}
+        [only] => {
+            let entry = target(only.attachment.id);
+            entry.set_label(Some(label));
+            menu.append_item(&entry);
+        }
+        several => {
+            let list = gio::Menu::new();
+            for choice in several {
+                let entry = target(choice.attachment.id);
+                entry.set_label(Some(&choice.label));
+                list.append_item(&entry);
+            }
+            menu.append_submenu(Some(label), &list);
+        }
+    }
 }
 
 fn item(label: &str, prefix: &str, spec: ActionSpec, id: i64) -> gio::MenuItem {
@@ -135,6 +190,7 @@ pub fn popup(facts: &MenuFacts, prefix: &str, anchor: &gtk::Widget, x: f64, y: f
             facts.may_edit,
             facts.in_thread,
             facts.text_item != message_menu::TextItem::None,
+            facts.may_add_fact,
         )
     };
     let reacts = numbered && items.contains(&MessageAction::React);
@@ -186,7 +242,28 @@ pub fn popup(facts: &MenuFacts, prefix: &str, anchor: &gtk::Widget, x: f64, y: f
                     id,
                 ))
             }
-            MessageAction::Save => Some(item(say.get("Save…"), prefix, actions::MESSAGE_SAVE, id)),
+            MessageAction::Save => {
+                attachment_item(
+                    &main,
+                    say.get("Save…"),
+                    prefix,
+                    actions::MESSAGE_SAVE,
+                    id,
+                    &fc_logic::attachment_files::choices(message.media(), say.as_ref()),
+                );
+                None
+            }
+            MessageAction::OpenFile => {
+                attachment_item(
+                    &main,
+                    say.get("Open file"),
+                    prefix,
+                    actions::MESSAGE_OPEN_FILE,
+                    id,
+                    &fc_logic::attachment_files::files(message.media(), say.as_ref()),
+                );
+                None
+            }
             MessageAction::OpenFullScreen => Some(item(
                 say.get("Open Full Screen"),
                 prefix,
@@ -194,6 +271,12 @@ pub fn popup(facts: &MenuFacts, prefix: &str, anchor: &gtk::Widget, x: f64, y: f
                 id,
             )),
             MessageAction::Copy => Some(item(say.get("Copy"), prefix, actions::MESSAGE_COPY, id)),
+            MessageAction::AddToFacts => Some(item(
+                say.get("Add to Family Facts"),
+                prefix,
+                actions::MESSAGE_ADD_TO_FACTS,
+                id,
+            )),
             MessageAction::ViewThread => Some(item(
                 say.get("View thread"),
                 prefix,
@@ -267,7 +350,8 @@ pub fn popup(facts: &MenuFacts, prefix: &str, anchor: &gtk::Widget, x: f64, y: f
     popover.popup();
 }
 
-/// The quick reactions, the reader's own appended, and "More reactions…".
+/// The quick reactions, the emoji the reader used last and uses most (#135), the reader's own
+/// appended, and "More reactions…".
 fn reaction_row(facts: &MenuFacts, prefix: &str, popover: &gtk::PopoverMenu) -> gtk::Widget {
     let shell = Shell::get();
     let say = &shell.say;
@@ -275,7 +359,8 @@ fn reaction_row(facts: &MenuFacts, prefix: &str, popover: &gtk::PopoverMenu) -> 
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     row.add_css_class("fc-chat-reaction-row");
     let react = format!("{prefix}.{}", actions::MESSAGE_REACT.name);
-    for emoji in capsule_emojis(facts.my_reaction.as_deref()) {
+    let extras = super::reaction_picker::quick_extras();
+    for emoji in capsule_emojis(facts.my_reaction.as_deref(), &extras) {
         let button = gtk::Button::builder()
             .label(emoji)
             .css_classes(["flat"])
@@ -287,7 +372,14 @@ fn reaction_row(facts: &MenuFacts, prefix: &str, popover: &gtk::PopoverMenu) -> 
             button.add_css_class("fc-chat-mine");
         }
         let popover = popover.clone();
-        button.connect_clicked(move |_| popover.popdown());
+        // Choosing the reaction one already has takes it off, which is not a use of it.
+        let sets = (facts.my_reaction.as_deref() != Some(emoji)).then(|| emoji.to_string());
+        button.connect_clicked(move |_| {
+            if let Some(emoji) = &sets {
+                super::reaction_picker::used(emoji);
+            }
+            popover.popdown();
+        });
         row.append(&button);
     }
     let more = gtk::Button::builder()
@@ -298,6 +390,7 @@ fn reaction_row(facts: &MenuFacts, prefix: &str, popover: &gtk::PopoverMenu) -> 
     more.update_property(&[gtk::accessible::Property::Label(say.get("More reactions…"))]);
     {
         let popover = popover.downgrade();
+        let mine = facts.my_reaction.clone();
         more.connect_clicked(move |_| {
             let Some(popover) = popover.upgrade() else {
                 return;
@@ -308,6 +401,7 @@ fn reaction_row(facts: &MenuFacts, prefix: &str, popover: &gtk::PopoverMenu) -> 
             let (_, point) = popover.pointing_to();
             let anchor = anchor.downgrade();
             let react = react.clone();
+            let mine = mine.clone();
             popover.popdown();
             // GTK must finish closing the menu before another popover takes focus.
             glib::idle_add_local_once(move || {
@@ -316,11 +410,15 @@ fn reaction_row(facts: &MenuFacts, prefix: &str, popover: &gtk::PopoverMenu) -> 
                 };
                 let target = anchor.downgrade();
                 super::reaction_picker::popup(&anchor, &point, move |emoji| {
-                    target.upgrade().is_some_and(|target| {
+                    let chosen = target.upgrade().is_some_and(|target| {
                         target
                             .activate_action(&react, Some(&(id, emoji.to_string()).to_variant()))
                             .is_ok()
-                    })
+                    });
+                    if chosen && mine.as_deref() != Some(emoji) {
+                        super::reaction_picker::used(emoji);
+                    }
+                    chosen
                 });
             });
         });

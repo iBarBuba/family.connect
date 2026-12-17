@@ -46,6 +46,7 @@ async fn open(
                 may_edit: false,
                 in_thread: false,
                 text_item: fc_logic::message_menu::TextItem::None,
+                may_add_fact: false,
                 my_reaction: None,
                 hidden: false,
                 safety: Safety::None,

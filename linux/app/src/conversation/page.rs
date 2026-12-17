@@ -201,8 +201,11 @@ impl ConversationPage {
                 .margin_end(fc_logic::composer_row::conversation_column::PANE_INSET as i32)
                 .build();
             column.append(&clamp);
+            // "Saved" and what an attachment door could not do, over the conversation (#186).
+            let toasts = adw::ToastOverlay::new();
+            toasts.set_child(Some(&column));
             let root = gtk::Overlay::new();
-            root.set_child(Some(&column));
+            root.set_child(Some(&toasts));
             ConversationPage {
                 chat_id,
                 shell: Rc::clone(shell),
@@ -1092,12 +1095,16 @@ impl ConversationPage {
         let assistant_chat = chat
             .as_ref()
             .is_some_and(|chat| chat.kind == chat_kinds::ASSISTANT);
-        let assistant = self
-            .connection
-            .session
-            .state()
-            .assistant
-            .map(|assistant| assistant.user_id);
+        let state = self.connection.session.state();
+        let may_add_fact = fc_text::facts::may_add(
+            state
+                .assistant
+                .as_ref()
+                .is_some_and(|assistant| assistant.facts),
+            state.is_owner(),
+            fc_core::text::family_facts::editors(state.family.as_ref()),
+        );
+        let assistant = state.assistant.map(|assistant| assistant.user_id);
         let bubble = Bubble::new(message.clone(), false, false, message.sender_id == me);
         let reactions: Vec<Reaction> = message
             .reactions
@@ -1123,6 +1130,7 @@ impl ConversationPage {
             may_edit: ConversationModel::may_edit(&bubble),
             in_thread,
             text_item: crate::composer::integration::text_item(message),
+            may_add_fact,
             my_reaction: my_reaction(&reactions, me).map(str::to_string),
             hidden: blocked && !revealed,
             safety,
@@ -1496,9 +1504,22 @@ impl MessageActions for ConversationPage {
         crate::composer::integration::next_voice_speed(&self.shell);
     }
 
-    fn save(&self, message_id: i64) {
-        if let Some(message) = self.message(message_id) {
-            safety::save_attachment(&self.root, &message);
+    fn save(&self, message_id: i64, attachment_id: i64) {
+        if let Some(message) = self.message(message_id)
+            && let Some(attachment) = message.media().iter().find(|a| a.id == attachment_id)
+        {
+            // Said over the conversation: the timeline sits inside its toasts.
+            let anchor = self.timeline.widget().clone().upcast::<gtk::Widget>();
+            crate::attachments::saving::save_from(&anchor, &message, attachment);
+        }
+    }
+
+    fn open_file(&self, message_id: i64, attachment_id: i64) {
+        if let Some(message) = self.message(message_id)
+            && let Some(attachment) = message.media().iter().find(|a| a.id == attachment_id)
+        {
+            let anchor = self.timeline.widget().clone().upcast::<gtk::Widget>();
+            crate::attachments::saving::open_from(&anchor, attachment);
         }
     }
 
@@ -1511,6 +1532,16 @@ impl MessageActions for ConversationPage {
     fn copy(&self, message_id: i64) {
         if let Some(message) = self.message(message_id) {
             self.root.clipboard().set_text(&message.body);
+        }
+    }
+
+    fn add_to_facts(&self, message_id: i64) {
+        if let Some(message) = self.message(message_id) {
+            crate::family::facts::add(
+                &self.root,
+                &self.connection,
+                fc_text::facts::prefill(&message.body),
+            );
         }
     }
 

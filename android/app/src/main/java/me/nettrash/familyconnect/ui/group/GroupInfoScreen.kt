@@ -285,7 +285,7 @@ private fun ActionRow(
 ) {
     val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     ListItem(
-        headlineContent = { Text(label) },
+        content = { Text(label) },
         leadingContent = icon,
         colors = ListItemDefaults.colors(
             headlineColor = color,
@@ -305,7 +305,7 @@ private fun MemberRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
-        headlineContent = {
+        content = {
             Text(
                 text = if (member.isMe) "${member.name} (${stringResource(R.string.s_you)})" else member.name,
                 maxLines = 1,

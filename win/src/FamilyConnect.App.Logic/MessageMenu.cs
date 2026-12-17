@@ -17,9 +17,20 @@ public enum MessageAction
     React,
     ShowText,
     PlaybackSpeed,
+
+    /// <summary>"Save as…": any attachment with a file (#185) — a list of them first when there are several.</summary>
     Save,
+
+    /// <summary>"Share…": the first attachment with a file, as on every other client (#185).</summary>
+    Share,
+
+    /// <summary>"Open file": a file attachment, in whatever Windows opens it with — what a click on it does too (#185).</summary>
+    OpenFile,
     OpenFullScreen,
     Copy,
+
+    /// <summary>"Add to Family Facts": the message's words, to edit and save as one of the family's facts.</summary>
+    AddToFacts,
     ViewThread,
     Edit,
 }
@@ -40,8 +51,9 @@ public enum TextItem
 /// <summary>
 /// A message's context menu, item by item (the approved design of 2026-10-05: "Long-press menu on a voice or video
 /// message"). A RECORDING has nothing to copy, edit or select — its menu is the reactions first, then Reply, the thread,
-/// Show text, Playback speed for a voice message, Save… and Open Full Screen for a video message (the order every client
-/// draws) — and every other message's menu is exactly what it always was.
+/// Show text, Playback speed for a voice message, Save as…, Share…, and Open Full Screen for a video message (the order
+/// every client draws). Every other message's menu ends with what its attachments offer (#138, #185): Open file for a
+/// file, Save as… for anything with bytes, Share… — never on a location, which has none.
 /// </summary>
 public static class MessageMenu
 {
@@ -81,7 +93,12 @@ public static class MessageMenu
     /// <param name="mayEdit">Whether the reader may edit it (<see cref="ConversationModel.MayEdit"/>).</param>
     /// <param name="inThread">The menu is the thread panel's, where Edit and View thread are not offered.</param>
     /// <param name="offersText">"Show text" can be asked for here — the recording's place for its text is drawn.</param>
-    public static IReadOnlyList<MessageAction> Actions(MessageDto message, bool mayEdit, bool inThread, bool offersText)
+    /// <param name="mayAddFact">
+    /// The reader may add one of the family's facts (<see cref="FamilyFacts.MayAdd"/>): "Add to Family Facts" follows Copy
+    /// on a message with words, where iOS, the Mac, Android and the web put it.
+    /// </param>
+    public static IReadOnlyList<MessageAction> Actions(
+        MessageDto message, bool mayEdit, bool inThread, bool offersText, bool mayAddFact = false)
     {
         var chained = !inThread && (message.ThreadRootId is not null || message.ReplyCount is not null);
         if (Recording(message) is { } kind)
@@ -101,6 +118,7 @@ public static class MessageMenu
                 items.Add(MessageAction.PlaybackSpeed);
             }
             items.Add(MessageAction.Save);
+            items.Add(MessageAction.Share);
             if (kind == RecordingKind.Round)
             {
                 items.Add(MessageAction.OpenFullScreen);
@@ -112,6 +130,11 @@ public static class MessageMenu
         {
             ordinary.Add(MessageAction.Copy);
         }
+        // Never on a recording — that menu returned above — nor on a call's record, whose body is a placeholder.
+        if (FamilyFacts.OffersFromMessage(message.Body, isRecording: false, message.Call is not null, mayAddFact))
+        {
+            ordinary.Add(MessageAction.AddToFacts);
+        }
         if (chained)
         {
             ordinary.Add(MessageAction.ViewThread);
@@ -119,6 +142,16 @@ public static class MessageMenu
         if (!inThread && mayEdit)
         {
             ordinary.Add(MessageAction.Edit);
+        }
+        // What the attachments offer, last: the words' items first, as on the Mac.
+        if (message.Media.Any(attachment => attachment.Kind == "file"))
+        {
+            ordinary.Add(MessageAction.OpenFile);
+        }
+        if (AttachmentFiles.ShareTarget(message.Media) is not null)
+        {
+            ordinary.Add(MessageAction.Save);
+            ordinary.Add(MessageAction.Share);
         }
         return ordinary;
     }

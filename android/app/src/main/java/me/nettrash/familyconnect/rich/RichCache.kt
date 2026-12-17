@@ -29,8 +29,12 @@ import android.util.Log
 import android.util.LruCache
 import java.io.File
 
-/** The memory tier: drawings and failures, both bounded. */
-class RichMemoryCache(maxBytes: Int = DEFAULT_MAX_BYTES) {
+/**
+ * The memory tier: drawings and failures, both bounded. Open for the
+ * renderer's tests, which hold a caller between its look here and its look
+ * for a job in flight (#180).
+ */
+open class RichMemoryCache(maxBytes: Int = DEFAULT_MAX_BYTES) {
 
     private val drawn = object : LruCache<String, RichResult.Drawn>(maxBytes) {
         override fun sizeOf(key: String, value: RichResult.Drawn): Int =
@@ -41,7 +45,7 @@ class RichMemoryCache(maxBytes: Int = DEFAULT_MAX_BYTES) {
     private val failed = LruCache<String, Unit>(MAX_FAILURES)
 
     /** A drawing, a remembered failure, or null for "never tried". */
-    fun get(key: String): RichResult? = drawn.get(key) ?: failed.get(key)?.let { RichResult.Failed }
+    open fun get(key: String): RichResult? = drawn.get(key) ?: failed.get(key)?.let { RichResult.Failed }
 
     fun put(key: String, result: RichResult) {
         when (result) {

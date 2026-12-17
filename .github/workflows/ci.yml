@@ -338,20 +338,21 @@ jobs:
           restore-keys: |
             robolectric-${{ runner.os }}-
 
-      # compileSdk = 37 means the build needs platform android-37.0 -- the
-      # directory is named with the minor version now, so grep for the exact
-      # string. Installed here when the runner image does not have it yet,
-      # which turns an image without it into a short step here instead of an
-      # unaccepted-licence error or a silent download minutes later inside
-      # checkStandardDebugAarMetadata; a failed install still fails legibly.
+      # compileSdk 37.1 (release(37) with minorApiLevel 1) means the build
+      # needs platform android-37.1 -- the directory is named with the minor
+      # version, so test for the exact string. Installed here when the runner
+      # image does not have it yet, which turns an image without it into a
+      # short step here instead of an unaccepted-licence error or a silent
+      # download minutes later inside checkStandardDebugAarMetadata; a failed
+      # install still fails legibly.
       - name: Show toolchain
         run: |
           java -version 2>&1
           ls "$ANDROID_HOME/platforms"
-          if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" > /dev/null || true
+          if [ ! -d "$ANDROID_HOME/platforms/android-37.1" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" > /dev/null || true
           fi
-          test -d "$ANDROID_HOME/platforms/android-37.0" || { echo "::error::android-37.0 is missing from this runner image and could not be installed; compileSdk = 37 needs it"; exit 1; }
+          test -d "$ANDROID_HOME/platforms/android-37.1" || { echo "::error::android-37.1 is missing from this runner image and could not be installed; compileSdk 37.1 needs it"; exit 1; }
 
       # Name the variant. The DEFAULT variant is nettrashDebug, so bare `lint`
       # or `check` would silently gate the wrong flavour -- and the nettrash

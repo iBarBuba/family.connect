@@ -331,6 +331,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "paid_families",
         sql: include_str!("../migrations/0061_paid_families.sql"),
     },
+    Migration {
+        version: 62,
+        name: "family_assistant",
+        sql: include_str!("../migrations/0062_family_assistant.sql"),
+    },
 ];
 
 /// The first migration that may run only once every value is sealed. Before
