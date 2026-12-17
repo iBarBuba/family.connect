@@ -45,6 +45,14 @@ struct MacAttachmentViewer: View {
     /// The file just saved, for "Saved" and Show in Finder.
     @State private var saved: URL?
 
+    @State private var copying = false
+    @State private var checkedCopy: (source: CopySource, availability: MacAttachmentImageCopy.Availability)?
+
+    private struct CopySource: Equatable {
+        let id: Int64
+        let version: Int
+    }
+
     /// What the alert says: which door failed, and why.
     private struct Failure {
         let title: String
@@ -57,6 +65,31 @@ struct MacAttachmentViewer: View {
 
     private var attachment: AttachmentDTO { album.current }
 
+    private var copySource: CopySource? {
+        guard attachment.kind == AttachmentDTO.Kind.photo,
+              !attachment.sticker, !attachment.animation else { return nil }
+        return CopySource(id: attachment.id, version: store.version(id: attachment.id))
+    }
+
+    private func checkCopy(_ source: CopySource?) async {
+        guard let source else { return }
+        let availability = await MacAttachmentImageCopy.availability(id: source.id, store: store)
+        guard !Task.isCancelled else { return }
+        checkedCopy = (source, availability)
+    }
+
+    private func copyImage(_ source: CopySource) {
+        guard !copying else { return }
+        copying = true
+        Task {
+            let result = await MacAttachmentImageCopy.copy(id: source.id, store: store, to: .general)
+            if checkedCopy?.source == source, result != .copied {
+                checkedCopy = (source, result == .animated ? .animated : .unavailable)
+            }
+            copying = false
+        }
+    }
+
     /// "2 of 5" while there is somewhere to page; the item's own name when
     /// there is not, as the window has always been titled.
     private var title: String {
@@ -67,6 +100,8 @@ struct MacAttachmentViewer: View {
     }
 
     var body: some View {
+        let source = copySource
+        let availability = source == checkedCopy?.source ? checkedCopy?.availability : nil
         content
             // Keyed by the item, so a page turn starts the picture's scroll
             // view fresh instead of inheriting the last one's offset.
@@ -98,6 +133,15 @@ struct MacAttachmentViewer: View {
                 if let reason = failure?.reason { Text(verbatim: reason) }
             }
             .toolbar {
+                if let source, availability == .still || availability == .unavailable {
+                    ToolbarItem {
+                        Button { copyImage(source) } label: {
+                            Label("Copy Image", systemImage: "document.on.document")
+                        }
+                        .help("Copy Image")
+                        .disabled(availability != .still || copying)
+                    }
+                }
                 ToolbarItem {
                     if busy { ProgressView().controlSize(.small) }
                 }
@@ -144,7 +188,23 @@ struct MacAttachmentViewer: View {
                     .help("Share")
                 }
             }
-            .modifier(MacViewerCopyImage(attachment: attachment))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if availability == .unavailable {
+                    Text("Full image unavailable")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(8)
+                        .frame(maxWidth: .infinity)
+                        .background(.bar)
+                }
+            }
+            .background {
+                if let source, availability == .still || availability == .unavailable {
+                    MacViewerCopyShortcut(menuEnabled: availability == .still && !copying,
+                                          copyImage: { copyImage(source) })
+                }
+            }
+            .task(id: source) { await checkCopy(source) }
     }
 
     /// A page turn is also a zoom reset: the next picture is a different

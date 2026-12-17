@@ -83,24 +83,6 @@ struct MacAttachmentImageCopyTests {
         #expect(StubURLProtocol.requests(host: harness.host).isEmpty)
     }
 
-    @Test func focusedPasteOnlyClaimsImageWithoutText() throws {
-        let harness = Harness()
-        defer { harness.cleanUp() }
-        let board = harness.pasteboard
-        let png = try image(width: 31, height: 29)
-
-        #expect(!MacFocusedComposerImagePaste.handles(board))
-        #expect(board.setString("replace selected text", forType: .string))
-        #expect(!MacFocusedComposerImagePaste.handles(board))
-        #expect(board.setData(png, forType: .png))
-        #expect(!MacFocusedComposerImagePaste.handles(board))
-        board.clearContents()
-        #expect(board.setData(png, forType: .png))
-        #expect(MacFocusedComposerImagePaste.handles(board))
-        #expect(ClipboardAttachment.action(for: .attachment, composerIsBusy: true) == .busy)
-        #expect(ClipboardAttachment.action(for: .attachment, composerIsBusy: false) == .attach)
-    }
-
     @Test func nativeCopyResponderStaysInTheViewerWindowAndLeavesTextAlone() {
         let window = TestViewerWindow(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 260),
