@@ -48,6 +48,34 @@ struct MacAttachmentImageCopyTests {
         #expect(StubURLProtocol.requests(host: harness.host).isEmpty)
     }
 
+    @Test func waitsForTheViewersFullImageDownload() async throws {
+        let bytes = try image(width: 35, height: 23)
+        let harness = Harness(response: StubResponse(status: 200, headers: [:], body: bytes))
+        defer { harness.cleanUp() }
+
+        let id: Int64 = 22
+        #expect(harness.store.image(id: id, preview: false) == nil)
+        #expect(harness.store.isFetching(id: id, preview: false))
+        #expect(await MacAttachmentImageCopy.availability(id: id, store: harness.store) == .still)
+        #expect(StubURLProtocol.requests(host: harness.host).map { $0.url.path } == ["/api/v1/attachments/22"])
+    }
+
+    @Test func failedFullImageDownloadBecomesUnavailableWithoutAnotherFetch() async {
+        let harness = Harness(response: .empty(503))
+        defer { harness.cleanUp() }
+
+        let id: Int64 = 23
+        let version = harness.store.version(id: id)
+        #expect(harness.store.image(id: id, preview: false) == nil)
+        #expect(harness.store.isFetching(id: id, preview: false))
+        #expect(await MacAttachmentImageCopy.availability(id: id, store: harness.store) == .unavailable)
+        #expect(!harness.store.isFetching(id: id, preview: false))
+        #expect(harness.store.version(id: id) == version)
+        // APIClient retries the viewer's transient 503 once.
+        #expect(StubURLProtocol.requests(host: harness.host).map { $0.url.path } ==
+                ["/api/v1/attachments/23", "/api/v1/attachments/23"])
+    }
+
     @Test func evictedFullImageKeepsClipboardEvenWithHotDecodedImage() async throws {
         let harness = Harness()
         defer { harness.cleanUp() }
@@ -148,8 +176,8 @@ struct MacAttachmentImageCopyTests {
         let pasteboard = NSPasteboard(name: .init("FamilyConnect.MacAttachmentImageCopyTests.\(UUID())"))
         let store: AttachmentStore
 
-        init() {
-            StubURLProtocol.register(host: host) { _ in .empty(404) }
+        init(response: StubResponse = .empty(404)) {
+            StubURLProtocol.register(host: host) { _ in response }
             let api = APIClient(serverURL: URL(string: "https://\(host)"), session: StubURLProtocol.makeSession())
             store = AttachmentStore(api: api, directory: directory)
         }

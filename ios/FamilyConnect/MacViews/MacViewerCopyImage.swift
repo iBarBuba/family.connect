@@ -13,9 +13,28 @@ enum MacAttachmentImageCopy {
         case copied, animated, unavailable
     }
 
-    static func availability(id: Int64, store: AttachmentStore) async -> Availability {
-        guard let bytes = await store.cachedBytes(id: id) else { return .unavailable }
-        return await inspect(bytes)
+    static func availability(id: Int64, store: AttachmentStore) async -> Availability? {
+        // The viewer starts the fetch. Wait for it without requesting bytes
+        // again, including after a transient failure that leaves the version unchanged.
+        while !Task.isCancelled {
+            if store.isFetching(id: id, preview: false) {
+                do {
+                    try await Task.sleep(for: .milliseconds(50))
+                } catch {
+                    return nil
+                }
+                continue
+            }
+
+            let version = store.version(id: id)
+            let bytes = await store.cachedBytes(id: id)
+            guard !Task.isCancelled else { return nil }
+            // A fetch can start or finish during the disk read.
+            guard !store.isFetching(id: id, preview: false), store.version(id: id) == version else { continue }
+            guard let bytes else { return .unavailable }
+            return await inspect(bytes)
+        }
+        return nil
     }
 
     static func copy(id: Int64, store: AttachmentStore, to pasteboard: NSPasteboard) async -> Result {
@@ -27,7 +46,7 @@ enum MacAttachmentImageCopy {
         // Give the pasteboard data now. Reading it later needs no viewer.
         let item = NSPasteboardItem()
         guard item.setData(png, forType: .png) else { return .unavailable }
-        pasteboard.clearContents()
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         return pasteboard.writeObjects([item]) ? .copied : .unavailable
     }
 

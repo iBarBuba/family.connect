@@ -32,12 +32,6 @@ struct MacAttachmentViewer: View {
     @Environment(ChatSyncCoordinator.self) private var coordinator
     @Environment(AttachmentStore.self) private var store
 
-    /// 1 = the whole picture fits the window. Above that it is scrollable.
-    @State private var zoom: CGFloat = 1
-    /// Where the last pinch ended: a MagnifyGesture's magnification is
-    /// relative to the pinch's start, so used as the zoom itself every
-    /// pinch snapped the picture back to 1x before growing again.
-    @State private var pinchBase: CGFloat = 1
     @State private var busy = false
     /// Set when a save or a share fails, so the refusal is visible rather
     /// than silent.
@@ -72,9 +66,9 @@ struct MacAttachmentViewer: View {
     }
 
     private func checkCopy(_ source: CopySource?) async {
-        guard let source else { return }
-        let availability = await MacAttachmentImageCopy.availability(id: source.id, store: store)
-        guard !Task.isCancelled else { return }
+        guard let source,
+              let availability = await MacAttachmentImageCopy.availability(id: source.id, store: store),
+              !Task.isCancelled else { return }
         checkedCopy = (source, availability)
     }
 
@@ -102,10 +96,9 @@ struct MacAttachmentViewer: View {
     var body: some View {
         let source = copySource
         let availability = source == checkedCopy?.source ? checkedCopy?.availability : nil
-        content
-            // Keyed by the item, so a page turn starts the picture's scroll
-            // view fresh instead of inheriting the last one's offset.
-            .id(attachment.id)
+        MacAttachmentViewerMedia(attachment: attachment)
+            // A page turn resets zoom and scroll position.
+            .id(album.index)
             .frame(minWidth: 480, minHeight: 360)
             .navigationTitle(title)
             .overlay(alignment: .bottom) {
@@ -148,7 +141,7 @@ struct MacAttachmentViewer: View {
                 if album.count > 1 {
                     ToolbarItem {
                         Button {
-                            turn(to: album.previous())
+                            album = album.previous()
                         } label: {
                             Label("Previous", systemImage: "chevron.left")
                         }
@@ -158,7 +151,7 @@ struct MacAttachmentViewer: View {
                     }
                     ToolbarItem {
                         Button {
-                            turn(to: album.next())
+                            album = album.next()
                         } label: {
                             Label("Next", systemImage: "chevron.right")
                         }
@@ -207,16 +200,48 @@ struct MacAttachmentViewer: View {
             .task(id: source) { await checkCopy(source) }
     }
 
-    /// A page turn is also a zoom reset: the next picture is a different
-    /// shape, and a 3x window into it would show a corner of nothing.
-    private func turn(to next: AttachmentAlbum) {
-        guard next != album else { return }
-        zoom = 1
-        album = next
+    /// Save… or Share… the page that is up when the button is clicked,
+    /// even if the person pages on while the bytes are fetched. The name is
+    /// the shared rule's (#138): the album holds every photo, video and GIF
+    /// of the message, so it numbers them as the message's menu does.
+    private func run(_ action: MacAttachmentExport.Action) {
+        let attachment = attachment
+        let name = AttachmentSaving.fileName(
+            for: attachment, in: album.items, sentAt: album.sentAt ?? .now)
+        let anchor = MacAttachmentExport.Anchor.here()
+        Task {
+            let outcome = await MacAttachmentExport.perform(
+                action, on: attachment, named: name, from: anchor,
+                coordinator: coordinator, busy: { busy = $0 })
+            switch outcome {
+            case .saved(let url):
+                withAnimation { saved = url }
+            case .failed(let reason):
+                failure = action == .save
+                    ? Failure(title: String(localized: "Couldn't save that file"), reason: reason)
+                    : Failure(title: reason, reason: nil)
+            case .cancelled, .handedOver:
+                break
+            }
+        }
     }
+}
 
-    @ViewBuilder
-    private var content: some View {
+/// Keep image loading in its own view so publishing a Copy result does not
+/// redraw the image and start another fetch after a transient failure.
+private struct MacAttachmentViewerMedia: View {
+    let attachment: AttachmentDTO
+
+    @Environment(AttachmentStore.self) private var store
+
+    /// 1 = the whole picture fits the window. Above that it is scrollable.
+    @State private var zoom: CGFloat = 1
+    /// Where the last pinch ended: a MagnifyGesture's magnification is
+    /// relative to the pinch's start, so used as the zoom itself every
+    /// pinch snapped the picture back to 1x before growing again.
+    @State private var pinchBase: CGFloat = 1
+
+    var body: some View {
         if attachment.isAnimation {
             // An animation (#96): larger, playing, muted and looping, with
             // no player controls. Keyed by its attachment, as the video
@@ -258,32 +283,6 @@ struct MacAttachmentViewer: View {
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    /// Save… or Share… the page that is up when the button is clicked,
-    /// even if the person pages on while the bytes are fetched. The name is
-    /// the shared rule's (#138): the album holds every photo, video and GIF
-    /// of the message, so it numbers them as the message's menu does.
-    private func run(_ action: MacAttachmentExport.Action) {
-        let attachment = attachment
-        let name = AttachmentSaving.fileName(
-            for: attachment, in: album.items, sentAt: album.sentAt ?? .now)
-        let anchor = MacAttachmentExport.Anchor.here()
-        Task {
-            let outcome = await MacAttachmentExport.perform(
-                action, on: attachment, named: name, from: anchor,
-                coordinator: coordinator, busy: { busy = $0 })
-            switch outcome {
-            case .saved(let url):
-                withAnimation { saved = url }
-            case .failed(let reason):
-                failure = action == .save
-                    ? Failure(title: String(localized: "Couldn't save that file"), reason: reason)
-                    : Failure(title: reason, reason: nil)
-            case .cancelled, .handedOver:
-                break
-            }
         }
     }
 }
