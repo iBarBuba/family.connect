@@ -29,8 +29,8 @@ enum PhotoClipboard {
     }
 
     @concurrent
-    static func availability(of data: Data?) async -> Availability {
-        guard let data else { return .unavailable }
+    static func availability(of data: Data?, isFetching: Bool = false) async -> Availability {
+        guard let data else { return isFetching ? .checking : .unavailable }
         guard !StickerPack.isAnimated(data) else { return .animated }
         return await stillImageType(data, rejectAnimated: false) == nil ? .unavailable : .available
     }
@@ -58,6 +58,7 @@ enum PhotoClipboard {
 
 struct PhotoCopyControl: View {
     let attachment: AttachmentDTO
+    let messageMaxWidth: CGFloat
 
     @Environment(AttachmentStore.self) private var store
     @State private var copying = false
@@ -112,20 +113,6 @@ struct PhotoCopyControl: View {
                 .accessibilityLabel("Copy Image")
                 .accessibilityValue(availability == .unavailable ? Feedback.unavailable.message : "")
                 .accessibilityIdentifier("attachment-viewer-copy-image")
-                .overlay(alignment: .topTrailing) {
-                    let unavailable = availability == .unavailable ? Feedback.unavailable : nil
-                    if let message = (feedback ?? unavailable)?.message {
-                        Text(message)
-                            .font(.caption)
-                            .foregroundStyle(.white)
-                            .padding(8)
-                            .background(.black.opacity(0.8), in: Capsule())
-                            .fixedSize()
-                            .offset(y: 46)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .task(id: feedback) {
                     guard feedback != nil else { return }
                     try? await Task.sleep(for: .seconds(2))
@@ -133,9 +120,31 @@ struct PhotoCopyControl: View {
                 }
             }
         }
+        // Reserve the available space to the left of Save and Share. The
+        // button itself stays trailing, while its message can wrap across
+        // the reserved width instead of inheriting the icon's 36pt width.
+        .frame(width: messageMaxWidth, alignment: .trailing)
+        .overlay(alignment: .topTrailing) {
+            let unavailable = availability == .unavailable ? Feedback.unavailable : nil
+            if let message = (feedback ?? unavailable)?.message {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .padding(8)
+                    .background(.black.opacity(0.8), in: Capsule())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: messageMaxWidth, alignment: .trailing)
+                    // Keep the message below the page count row as well as
+                    // below the three-button action group.
+                    .offset(y: 92)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .task(id: key) {
             let data = await store.cachedBytes(id: key.attachmentID)
-            let result = await PhotoClipboard.availability(of: data)
+            let isFetching = store.isFetching(id: key.attachmentID, preview: false)
+            let result = await PhotoClipboard.availability(of: data, isFetching: isFetching)
             guard !Task.isCancelled else { return }
             checkedAvailability = CheckedAvailability(key: key, value: result)
         }

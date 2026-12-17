@@ -121,6 +121,11 @@ struct PhotoClipboardTests {
         #expect(await PhotoClipboard.availability(of: tiff as Data) == .available)
     }
 
+    @Test func loadingFullImageIsCheckingUntilFetchSettles() async {
+        #expect(await PhotoClipboard.availability(of: nil, isFetching: true) == .checking)
+        #expect(await PhotoClipboard.availability(of: nil, isFetching: false) == .unavailable)
+    }
+
     private func alphaImage(width: Int, height: Int) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
