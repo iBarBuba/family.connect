@@ -359,9 +359,11 @@ fn hash_slots() -> &'static Semaphore {
     HASH_SLOTS.get_or_init(|| Semaphore::new(8))
 }
 
-/// Wait for a slot. The permit is held by the caller for as long as the
-/// hash runs, which is what makes the bound mean peak MEMORY rather than
-/// peak requests-in-flight.
+/// Wait for a slot. The permit belongs to the HASH, not to the request: it
+/// moves into the blocking task and is dropped when that ends, which is what
+/// makes the bound mean peak MEMORY. A request that held it would give it
+/// back as soon as its client hangs up, while the hash, which nothing can
+/// cancel, runs on (#207).
 async fn hash_permit() -> Result<SemaphorePermit<'static>, ApiError> {
     hash_slots()
         .acquire()
@@ -371,8 +373,9 @@ async fn hash_permit() -> Result<SemaphorePermit<'static>, ApiError> {
 
 /// Hash a password with argon2id (PHC string output).
 pub async fn hash_password(password: String) -> Result<String, ApiError> {
-    let _permit = hash_permit().await?;
+    let permit = hash_permit().await?;
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let salt = SaltString::generate(&mut OsRng);
         Argon2::default()
             .hash_password(password.as_bytes(), &salt)
@@ -393,8 +396,9 @@ pub async fn verify_login_password(
     stored_hash: Option<String>,
     password: String,
 ) -> Result<bool, ApiError> {
-    let _permit = hash_permit().await?;
+    let permit = hash_permit().await?;
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         // A row whose hash is not a PHC string is a row nobody can log in
         // as — the reserved `assistant` account is seeded with a literal
         // `'!'` for exactly that reason (migration 0015). It is treated as
@@ -636,6 +640,67 @@ mod tests {
             .expect("the task did not panic")
             .expect("verification runs");
         assert!(!matched, "an unknown user must never verify");
+    }
+
+    /// A client that hangs up drops its request, and the hash it started
+    /// cannot be cancelled. If the slot went with the request, connecting
+    /// and disconnecting in a loop would run as many hashes as the blocking
+    /// pool has threads (#207).
+    #[test]
+    fn a_dropped_request_keeps_its_slot_until_its_hash_ends() {
+        // One blocking thread: what is queued on it runs in order, so the
+        // test decides when the hash starts and knows when it has ended.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .build()
+            .expect("the runtime builds");
+        runtime.block_on(async {
+            let _serialized = SEMAPHORE_TESTS.lock().await;
+            assert_outlives_its_request("hashing", hash_password("guess".to_string())).await;
+            assert_outlives_its_request(
+                "verification",
+                verify_login_password(None, "guess".to_string()),
+            )
+            .await;
+        });
+    }
+
+    async fn assert_outlives_its_request<T>(
+        what: &str,
+        request: impl Future<Output = Result<T, ApiError>>,
+    ) {
+        let slots = hash_slots();
+        let before = slots.available_permits();
+
+        // Keeps the thread until `release` is dropped, also by a failed
+        // assertion: the runtime waits for it when it shuts down.
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        tokio::task::spawn_blocking(move || released.recv());
+
+        let mut request = Box::pin(request);
+        let first =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(Future::poll(request.as_mut(), cx)))
+                .await;
+        assert!(
+            first.is_pending(),
+            "{what} finished while the blocking thread was busy"
+        );
+        drop(request);
+        assert_eq!(
+            slots.available_permits(),
+            before - 1,
+            "{what} gave its slot back with the request, before the hash ran"
+        );
+
+        drop(release);
+        tokio::task::spawn_blocking(|| ())
+            .await
+            .expect("the thread is free again");
+        assert_eq!(
+            slots.available_permits(),
+            before,
+            "{what} has ended and its slot is not free"
+        );
     }
 
     #[tokio::test]
