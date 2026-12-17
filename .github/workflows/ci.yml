@@ -1049,7 +1049,7 @@ jobs:
   # tag's own run, which attaches them to the Release, is .github/workflows/release-linux.yml.
   #
   # Both architectures, natively: the repository is public, so GitHub's arm64 runners are free
-  # here and arm64 needs no QEMU. Each runner builds the images for its own architecture only,
+  # here and arm64 needs no QEMU. Each runner uses the images for its own architecture only,
   # which also keeps clear of the classic image store's one-digest-one-platform limit
   # (linux/scripts/package-lib.sh, base_image).
   #
@@ -1069,11 +1069,25 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write  # ci-images.sh keeps the images it had to build
+    env:
+      # The images are ci-images.sh's, so the packaging scripts below build none.
+      FC_PACKAGE_SKIP_IMAGE: "1"
     steps:
+      # The token is not left in .git, which the containers below mount: it can write packages.
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
-      - name: The Ubuntu 26.04 image
-        run: linux/scripts/dev.sh image
+      # From the repository's registry, so that an outage at snapshot.ubuntu.com or Docker Hub does
+      # not fail a run; built here when docker/ changed or the registry does not answer (issue #203).
+      - name: The Ubuntu and Fedora images
+        env:
+          FC_CI_IMAGES: ghcr.io/${{ github.repository }}/linux-ci
+          FC_CI_TOKEN: ${{ github.token }}
+        run: linux/scripts/ci-images.sh ${{ matrix.arch }}
 
       # fmt --check, clippy -D warnings over the whole workspace (the GTK app included) and every
       # test, on Ubuntu's own rustc 1.93 — the toolchain the packages are built with.
