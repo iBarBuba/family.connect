@@ -7,93 +7,86 @@ Serbian's two scripts are a strict 1:1 mapping, so transliterating removes any
 chance of the two drifting apart as strings change — which is the only real
 cost of shipping both.
 
-```
-serbian.py                 the Cyrillic translations + the transliterator
-serbian_android.py         the strings Android has that iOS does not
-regenerate_serbian.py      writes all four resource sets
-```
-
-To change a Serbian string, edit the Cyrillic in `serbian.py` and run:
+To add or change a Serbian string, edit the Cyrillic where the string lives,
+like any other language, and run:
 
 ```bash
-python3 tools/i18n/regenerate_serbian.py
+python3 tools/i18n/regenerate_serbian.py           # writes the Latin
+python3 tools/i18n/regenerate_serbian.py --check   # writes nothing, exits 1 if any is owed
 ```
 
-It is idempotent — running it without an edit rewrites the same bytes.
+The `strings` CI job runs the `--check`. A file whose Latin is already right is
+not touched.
 
-## What it writes
+The web, Windows, Linux and server tables are built from these files, so run
+their own generators **after** this one (`web/i18n/generate.py` and the others).
 
-| File | Contents |
+## What it reads and writes
+
+| Cyrillic, edited by hand | Latin, written by the script |
 | --- | --- |
-| `ios/FamilyConnect/Localizable.xcstrings` | `sr` + `sr-Latn` localizations (iOS and macOS share one catalog) |
-| `android/app/src/main/res/values-sr/strings.xml` | Cyrillic |
-| `android/app/src/main/res/values-b+sr+Latn/strings.xml` | Latin |
+| `sr` in `ios/FamilyConnect/Localizable.xcstrings` (iOS and macOS share one catalog), `AppShortcuts.xcstrings` and `InfoPlist.xcstrings` | `sr-Latn` beside it |
+| `sr` in `web/i18n/web.json`, `win/i18n/win.json`, `linux/i18n/linux.json` and `server/i18n/push.json` | `sr-Latn` beside it |
+| `android/app/src/main/res/values-sr/strings.xml` | the whole of `values-b+sr+Latn/strings.xml` |
 
 Android's Latin folder is `values-b+sr+Latn` — the BCP-47 form. `values-sr-rLatn`
 is **not** a thing; the old two-letter syntax has no room for a script subtag.
 
-## Rules the generator enforces
+The script holds no translations itself. It used to write the apps' files from
+its own copy of the Serbian, which went stale as strings were added to the files
+and not to the copy (#201).
 
-- **Android reuses the iOS wording** wherever the English matches (bar
-  capitalisation). Only genuinely Android-only strings live in
-  `serbian_android.py`, so the two platforms cannot word one sentence two ways.
-  A string with no translation is a hard error, not a silent English fallback.
-- **The `.xcstrings` writer is byte-lossless.** It asserts that re-serialising
-  the untouched catalog reproduces it exactly before touching anything, so
-  adding one string does not reformat the whole file. Xcode's style: two-space
-  indent, `"key" : value` with spaces both sides of the colon, an empty object
-  written with a blank line inside it, and no trailing newline.
-- **Register is informal** (ти), matching the other six languages — this is a
+## What stops it
+
+- **Latin with no Cyrillic beside it**: there is nothing to write it from.
+- **A Cyrillic letter Serbian does not have**, such as a Russian "й": it would
+  go out as Cyrillic in the middle of a Latin word.
+- **A file that is not in its usual style.** Before writing, the script checks
+  that re-serialising the untouched file reproduces it exactly, so changing one
+  string does not reformat the whole file. Xcode's style for a String Catalog:
+  two-space indent, `"key" : value` with spaces both sides of the colon, an
+  empty object written with a blank line inside it, and no trailing newline.
+
+A *missing* translation is somebody else's job: `ios/scripts/check-strings.py`
+for the Apple apps, lint's `MissingTranslation` for Android, and the `--check` of
+each other client's generator.
+
+## Writing the Serbian
+
+- **Register is informal** (ти), matching the other languages — this is a
   family chat, not a bank.
+- **Word a sentence the same on every client.** Look for the English in the
+  String Catalog before translating it again for Android.
 - **Product names stay Latin** in Cyrillic text (`Family Connect`, `Mac`), which
   is what Apple's own Serbian does. The transliterator only maps Cyrillic
   characters, so they pass through untouched.
 - **Plurals use Serbian's CLDR categories**: `one` / `few` / `other`
-  (1, 21, 31… / 2–4, 22–24… / everything else).
-- **A count is a plural, on both platforms.** `SR_COUNTS` holds one template
-  per category with neutral placeholders (`{n}`, `{total}`), and
-  `regenerate_serbian.py` renders it four ways: an Apple plural variation when
-  the count is the string's only argument, an Apple *substitution* when it is
-  not (`%lld of %lld voted`, `%@. %lld votes` — without an explicit
-  substitution `xcstringstool` cannot tell which argument the rule reads, and
-  warns), and an Android `<plurals>`. A `<plurals>` in `values/strings.xml`
-  with no entry in `ANDROID_COUNTS` stops the generator.
+  (1, 21, 31… / 2–4, 22–24… / everything else). On Apple, a count that is not
+  the string's only argument (`%lld of %lld voted`) needs an explicit
+  *substitution*: without one `xcstringstool` cannot tell which argument the
+  rule reads, and warns.
 - **Serbian stays gender-neutral.** Participles are gendered in the singular
   ("гласао"/"гласала", "пријављен"/"пријављена") and the app does not know who
   is reading, so prefer a construction that never needs one — a noun
-  ("%lld гласова"), or a subject that is not a person ("Отворена сесија није
-  доказ").
+  ("%lld гласова"), a subject that is not a person ("Отворена сесија није
+  доказ"), or a colon ("Одобрено: %1$s", "Аутор: …").
 
-## Adding a new string later
+Words already chosen, and why:
+
+- An option in a poll is "одговор", not "опција", which reads as a setting.
+- A poll ends with "Заврши". "Затвори" is what a dialog does.
+- "Налепи" is the paste verb, and a character in a text is a "знак".
+- A list of kinds puts the count last ("фотографија: 3"): it reads the same for
+  every number, so it needs no plural.
+- Colours and note sizes agree with "белешка", and the viewer's previous and
+  next buttons with "фотографија"; all are feminine.
+
+## Adding a new string
 
 `values/strings.xml` is hand-maintained, and so — in practice — is the String
 Catalog: **`xcodebuild` does *not* merge newly written Swift literals into
 `Localizable.xcstrings`.** That is an Xcode IDE operation; a command-line build
 compiles the catalog as it finds it and silently ships the English key for
 anything missing from it. New Apple strings therefore have to be authored into
-the JSON by hand, in Xcode's exact style (two-space indent, `"key" : value`,
-entry keys `comment` / `isCommentAutoGenerated` / `localizations`,
-localizations sorted, no trailing newline) — `regenerate_serbian.py` asserts
-its own round-trip is lossless and refuses to write if the style has drifted.
-
-After adding user-facing text, add the Serbian here and re-run: the generator
-fails loudly on Android and leaves a gap on iOS. To find gaps across every
-language at once:
-
-```bash
-python3 - <<'EOF'
-import json, io
-d = json.load(io.open('ios/FamilyConnect/Localizable.xcstrings', encoding='utf-8'))
-need = {'de','es','fr','ja','ru','zh-Hans','sr','sr-Latn'}
-for k, v in d['strings'].items():
-    if v.get('shouldTranslate') is False:
-        continue
-    have = {l for l, u in v.get('localizations', {}).items()
-            if u.get('stringUnit', {}).get('state') == 'translated' or 'variations' in u}
-    if need - have:
-        print(sorted(need - have), repr(k))
-EOF
-```
-
-Android's equivalent is lint's `MissingTranslation`, which is already an error
-in this project.
+the JSON by hand, in Xcode's exact style (above), with the entry keys `comment` /
+`isCommentAutoGenerated` / `localizations` and the localizations sorted.

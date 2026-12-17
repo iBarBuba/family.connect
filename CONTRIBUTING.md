@@ -130,8 +130,8 @@ Tests go into the existing suite of the stack they cover:
   - Android: its `res/values-*` files.
 - **Run the stack's generator with `--check`** (`python3 web/i18n/generate.py . --check` and so on)
   before pushing.
-- **Never edit a generated table by hand.** Serbian Latin is generated from the Cyrillic
-  (`tools/i18n/`).
+- **Never edit a generated table by hand.** Serbian Latin is generated from the Cyrillic: write `sr`,
+  then run `python3 tools/i18n/regenerate_serbian.py` before the stack's generator.
 
 ## 10. One copy of shared files
 

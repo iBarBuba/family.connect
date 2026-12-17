@@ -472,10 +472,17 @@ in the commit that finishes the Linux client; until then a family tag such as `v
 
 **Every push** that touches `linux/` or `web/text/` (or `.github/`, `docs/protocol.md`, which run
 every job) runs `ci.yml`'s `linux` job, once per architecture — amd64 on `ubuntu-24.04`, arm64 on
-`ubuntu-24.04-arm` (the repository is public, so arm64 is native): `scripts/dev.sh image`,
+`ubuntu-24.04-arm` (the repository is public, so arm64 is native): `scripts/ci-images.sh <arch>`,
 `scripts/dev.sh test` (fmt, clippy `-D warnings`, every test, with the count read back as the rest
 of `ci.yml` does), then `scripts/package.sh <arch>` and `scripts/package-rpm.sh <arch>` with all
 their checks, and the three packages uploaded as the artifact `family-connect-linux-<arch>`.
+
+**The images are kept** (#203) in `ghcr.io/nettrash/family.connect/linux-ci`, because building them
+on every run failed CI whenever snapshot.ubuntu.com or Docker Hub was down. `ci-images.sh` pulls
+each one, and builds and pushes it when it is not there. The name carries a hash of `docker/`, so
+changing a Dockerfile is all it takes to get a new image; the Fedora build image is also renewed
+each month, as Fedora's archive cannot be pinned. They hold Ubuntu's and Fedora's packages and
+nothing of the client's. A tag's release does not use them: it builds from the pinned sources.
 
 **A `v*` tag** runs `.github/workflows/release-linux.yml` (or `workflow_dispatch` with an existing
 tag, to attach again after a fix):
